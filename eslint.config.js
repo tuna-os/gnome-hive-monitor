@@ -17,6 +17,9 @@ export default [
             'no-dupe-keys': 'error',
             'no-undef': 'error',
             'no-unreachable': 'error',
+            // Ratchet (#145). No function in the extension
+            // is over 150 lines today; split one that grows past it.
+            'max-lines-per-function': ['error', {max: 150}],
         },
     },
 ];
