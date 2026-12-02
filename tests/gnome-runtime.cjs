@@ -156,6 +156,26 @@ async function runtime() {
                 get_port: () => url.port ? Number(url.port) : -1,
                 to_string: () => url.href};
         }}};
+    // St.Entry holds one line of text. ModalDialog keeps what the extension
+    // hands it, so a test can press a button or read what the dialog shows.
+    class Entry extends Actor {
+        constructor(props) { super(props); this.clutter_text = {}; }
+        get_text() { return this.text ?? ''; }
+    }
+    const dialogs = [];
+    class Dialog extends Actor {
+        _init() {
+            this.contentLayout = new Actor();
+            this.buttons = [];
+            this.opened = false;
+            this.closed = false;
+            dialogs.push(this);
+        }
+        setButtons(buttons) { this.buttons = buttons; }
+        setInitialKeyFocus() {}
+        open() { this.opened = true; }
+        close() { this.closed = true; }
+    }
     let indicator;
     const notices = [];
     const platform = {
@@ -169,8 +189,8 @@ async function runtime() {
             ExtensionPreferences: class {}, gettext: text => text},
         'gi://GLib': {default: GLib},
         'gi://Soup?version=3.0': {default: Soup},
-        'gi://Clutter': {default: {ActorAlign: {CENTER: 0}}},
-        'gi://St': {default: {BoxLayout: Actor, Icon: Actor, Label: Actor}},
+        'gi://Clutter': {default: {ActorAlign: {CENTER: 0}, KEY_Escape: 65307}},
+        'gi://St': {default: {BoxLayout: Actor, Icon: Actor, Label: Actor, Entry}},
         'gi://GObject': {default: {registerClass: klass => klass}},
         'resource:///org/gnome/shell/ui/main.js': {
             panel: {addToStatusArea(uuid, value) { indicator = value; }},
@@ -178,7 +198,7 @@ async function runtime() {
         'resource:///org/gnome/shell/ui/panelMenu.js': {Button: Actor},
         'resource:///org/gnome/shell/ui/popupMenu.js': {
             PopupMenuItem: Actor, PopupSeparatorMenuItem: Actor},
-        'resource:///org/gnome/shell/ui/modalDialog.js': {ModalDialog: Actor},
+        'resource:///org/gnome/shell/ui/modalDialog.js': {ModalDialog: Dialog},
         'resource:///org/gnome/shell/extensions/extension.js': {
             Extension: class {}, gettext: text => text},
     };
@@ -219,6 +239,8 @@ async function runtime() {
         set_string(key, value) { values[key] = value; changed?.(); }, bind() {}};
     const ext = new extension.namespace.default();
     ext.getSettings = () => settings;
+    const preferences = [];
+    ext.openPreferences = () => { preferences.push(true); };
     ext.enable();
     // Build the preferences window against the settings the extension reads.
     async function openPrefs() {
@@ -232,6 +254,7 @@ async function runtime() {
         return rows;
     }
     return {github, hive, requests, indicator, values, ext, Soup, openPrefs, toasts, notices,
+        dialogs, preferences,
         change(key, value) { values[key] = value; changed(); }};
 }
 
