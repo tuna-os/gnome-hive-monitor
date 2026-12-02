@@ -274,6 +274,58 @@ test('a filed idea is announced and refreshes the queue at once; a refused one o
     assert.equal(r.requests.length, polls, 'a refusal must not trigger a poll');
 });
 
+test('the idea dialog needs a repository and token, then files only an idea with a title', async () => {
+    const r = await runtime();
+    const press = (dialog, label) => dialog.buttons.find(button => button.label === label).action();
+
+    // Without a repository or a token it sends the user to Settings, not to a dialog.
+    for (const key of ['github-repo', 'github-token']) {
+        const saved = r.values[key];
+        r.values[key] = '  ';
+        r.indicator._openIdeaDialog();
+        r.values[key] = saved;
+    }
+    assert.equal(r.dialogs.length, 0);
+    assert.equal(r.preferences.length, 2);
+    assert.equal(r.notices.length, 2);
+    assert.equal(r.notices[0][0], 'Hive Monitor');
+
+    r.indicator._openIdeaDialog();
+    assert.equal(r.dialogs.length, 1);
+    const dialog = r.dialogs[0];
+    assert.equal(dialog.opened, true);
+    const posts = r.requests.length;
+
+    // A blank title keeps the dialog open, shows why, and sends nothing.
+    dialog._title.set_text('   ');
+    dialog._body.set_text('detail');
+    press(dialog, 'File Idea');
+    assert.equal(dialog.closed, false);
+    assert.equal(dialog._status.text, 'A title is required.');
+    assert.equal(r.requests.length, posts);
+
+    // A title closes the dialog and files the idea with the text trimmed.
+    dialog._title.set_text('  A title  ');
+    dialog._body.set_text('  Some detail ');
+    press(dialog, 'File Idea');
+    assert.equal(dialog.closed, true);
+    assert.equal(r.requests.length, posts + 1);
+    const post = r.requests.at(-1);
+    assert.equal(post.msg.method, 'POST');
+    assert.equal(post.msg.url, 'https://api.github.com/repos/o/n/issues');
+    const sent = JSON.parse(new TextDecoder().decode(post.msg.body.data));
+    assert.equal(sent.title, 'A title');
+    assert.match(sent.body, /Some detail/);
+    assert.doesNotMatch(sent.body, /^\s|\s$/);
+
+    // Cancel closes without sending.
+    r.indicator._openIdeaDialog();
+    const second = r.dialogs[1];
+    press(second, 'Cancel');
+    assert.equal(second.closed, true);
+    assert.equal(r.requests.length, posts + 1);
+});
+
 // The extension runs inside GNOME Shell: a reply held in memory is held in
 // the memory of the Shell. The hive sends the reply, so the hive must not
 // decide how much of it is held.
