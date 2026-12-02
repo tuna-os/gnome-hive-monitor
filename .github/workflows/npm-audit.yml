@@ -1,0 +1,44 @@
+name: npm advisories
+
+# Reads package-lock.json against the npm advisory database. No other job
+# does, and Renovate does not move a package that only another package needs.
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/npm-audit.yml
+  schedule:
+    # Mondays, 06:23 UTC. An advisory can arrive for a lock file that did not
+    # change, and a pull request trigger never sees that.
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+
+      - name: Audit the lock file
+        # --package-lock-only installs nothing and runs no package script.
+        # --audit-level=high: the job prints lower severities and fails on
+        # high and critical only.
+        run: npm audit --package-lock-only --audit-level=high
