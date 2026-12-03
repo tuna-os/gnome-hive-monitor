@@ -126,5 +126,41 @@ class TestPackCommand(unittest.TestCase):
                                      f"{doc}: add --extra-source for each missing module")
 
 
+class TestHiveTokenDescription(unittest.TestCase):
+    """The texts that describe the hive token must not call it read-only.
+
+    A hive gives the owner role to a request that has the token in the
+    X-Hive-Internal header and no user session. A text that calls the token
+    read-only tells the user that a lost token cannot change the hive.
+    """
+
+    READ_ONLY_CLAIMS = ("read-only", "rejects mutations", "read access")
+
+    def readme_section(self):
+        text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        match = re.search(r"^### About the hive token\n(.*?)(?=^#)", text, re.M | re.S)
+        self.assertIsNotNone(match, "README.md must have the hive token section")
+        return match.group(1)
+
+    def settings_hint(self):
+        text = (REPO_ROOT / "prefs.js").read_text(encoding="utf-8")
+        hints = [line for line in text.splitlines() if "HIVE_DASHBOARD_TOKEN" in line]
+        self.assertEqual(len(hints), 1, "prefs.js must describe the hive token once")
+        return hints[0]
+
+    def test_no_text_calls_the_token_read_only(self):
+        for name, text in (("README.md", self.readme_section()),
+                           ("prefs.js", self.settings_hint())):
+            for claim in self.READ_ONLY_CLAIMS:
+                with self.subTest(file=name, claim=claim):
+                    self.assertNotIn(claim, text.lower())
+
+    def test_each_text_names_the_owner_role(self):
+        for name, text in (("README.md", self.readme_section()),
+                           ("prefs.js", self.settings_hint())):
+            with self.subTest(file=name):
+                self.assertIn("owner role", text)
+
+
 if __name__ == "__main__":
     unittest.main()
