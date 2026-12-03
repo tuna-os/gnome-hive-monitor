@@ -105,7 +105,7 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
 
         const hint = new Adw.ActionRow({
             title: _('Where the token comes from'),
-            subtitle: _('The hive’s HIVE_DASHBOARD_TOKEN, sent as the X-Hive-Internal header. It is read-only: the hive rejects mutations made with it.'),
+            subtitle: _('The hive’s HIVE_DASHBOARD_TOKEN, sent as the X-Hive-Internal header. The extension only reads status with it. The token itself gives the owner role on the hive, so keep it secret.'),
             activatable: false,
         });
         hint.add_css_class('dim-label');
