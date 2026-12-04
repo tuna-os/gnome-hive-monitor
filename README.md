@@ -130,7 +130,7 @@ Protect the hive token as you protect the root password of the hive.
 Prefer a session on a hive that has user sign-in. A session is the value of the
 `hive_session` cookie of an account with the role `read`. The hive refuses every
 request of that account except GET, HEAD and OPTIONS, and the session ends
-after 30 days. The owner can end it sooner by removing the account from
+after 30 days. The owner can end it sooner: remove the account from
 `dashboard.authorized_users`.
 
 To get one: add a read-role account to `dashboard.authorized_users`, sign in as
@@ -140,7 +140,7 @@ Settings. The extension cannot sign in by itself, but it does not need to.
 When a session is set, the extension sends `Cookie: hive_session=VALUE` and does
 not send the token. A value with a space, a `;` or a control character is not
 sent. HTTP 401 shows that the session ended. The session follows the same rules
-as the token: HTTPS only, no redirect, and it is forgotten when the hive address
+as the token: HTTPS only, no redirect, and the extension drops it when the hive address
 moves to another host. Keep the token for a hive that has no user sign-in.
 
 ## Requirements
