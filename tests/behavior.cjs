@@ -425,3 +425,85 @@ test('a status request ends with the caller, and a finished one lets go of the c
     pending.reply(200, '{"mode":"late"}');
     assert.deepEqual(calls, []);
 });
+
+test('a hive session is sent as the cookie and replaces the token', async () => {
+    const r = await runtime();
+    r.change('hive-session', 'abc.DEF_123-xyz');
+    const request = r.requests.at(-1);
+    assert.equal(request.msg.headers.Cookie, 'hive_session=abc.DEF_123-xyz');
+    assert.equal('X-Hive-Internal' in request.msg.headers, false);
+    // With no session the token is sent and no cookie.
+    r.change('hive-session', '');
+    const plain = r.requests.at(-1);
+    assert.equal(plain.msg.headers['X-Hive-Internal'], 'secret');
+    assert.equal('Cookie' in plain.msg.headers, false);
+    // A session alone is enough to poll.
+    r.change('hive-token', '');
+    r.change('hive-session', 'only');
+    assert.equal(r.requests.at(-1).msg.headers.Cookie, 'hive_session=only');
+});
+
+test('a session that is not a cookie value sends no request', async () => {
+    const r = await runtime();
+    for (const bad of ['a b', 'a;b=c', 'a\nb', 'a\r\nX: y', 'a\tb', 'a"b', 'a,b', 'a\\b', 'é', 'a\x7f']) {
+        assert.equal(r.hive.isValidSession(bad), false, JSON.stringify(bad));
+        const before = r.requests.length;
+        let invalid = 0;
+        r.hive.fetchWidgetStatus(r.indicator._session, r.indicator._statusCancel,
+            'https://hive.example', 'token', {hiveSession: bad, onInvalidUrl() { invalid++; },
+                onError() {}, onAuthError() {}, onSuccess() {}});
+        assert.equal(invalid, 1, JSON.stringify(bad));
+        assert.equal(r.requests.length, before, JSON.stringify(bad));
+    }
+    assert.equal(r.hive.isValidSession('Ab1-_.~=+/'), true);
+});
+
+test('a session keeps the HTTPS-only and no-redirect rules', async () => {
+    const r = await runtime();
+    let invalid = 0;
+    const before = r.requests.length;
+    r.hive.fetchWidgetStatus(r.indicator._session, r.indicator._statusCancel,
+        'http://hive.example', '', {hiveSession: 'abc', onInvalidUrl() { invalid++; },
+            onError() {}, onAuthError() {}, onSuccess() {}});
+    assert.equal(invalid, 1);
+    assert.equal(r.requests.length, before);
+    r.change('hive-session', 'abc');
+    const request = r.requests.at(-1);
+    assert.equal(request.msg.flags & 2, 2);
+});
+
+test('HTTP 401 with a session says the session ended', async () => {
+    const r = await runtime();
+    r.change('hive-session', 'abc');
+    r.requests.at(-1).reply(401, '');
+    assert.equal(r.indicator._statusItem.text, 'Hive session ended.');
+    assert.match(r.indicator._detailItem.text, /hive_session/);
+    r.change('hive-session', '');
+    r.requests.at(-1).reply(401, '');
+    assert.equal(r.indicator._statusItem.text, 'Hive rejected the token.');
+});
+
+test('the session is saved on apply and forgotten when the host changes', async () => {
+    const r = await runtime();
+    const rows = await r.openPrefs();
+    const sent = () => r.requests.map(q => [q.msg.url, q.msg.headers.Cookie]);
+    // Typing alone saves nothing.
+    rows['Hive Session'].type('typed');
+    assert.equal(r.values['hive-session'], '');
+    rows['Hive Session'].apply();
+    assert.equal(r.values['hive-session'], 'typed');
+    assert.deepEqual(sent().at(-1), ['https://hive.example/api/widget', 'hive_session=typed']);
+    // Another host: the session and the token entered for the old one are forgotten.
+    const from = r.requests.length;
+    rows['Hive URL'].type('https://other.example');
+    rows['Hive URL'].apply();
+    assert.equal(r.values['hive-session'], '');
+    assert.equal(r.values['hive-token'], '');
+    assert.equal(rows['Hive Session'].get_text(), '');
+    // Nothing the old host was given reaches the new one.
+    assert.deepEqual(sent().slice(from).filter(([u]) => u.includes('other.example')), []);
+    // The session typed for the new address goes to it only.
+    rows['Hive Session'].type('new');
+    rows['Hive Session'].apply();
+    assert.deepEqual(sent().at(-1), ['https://other.example/api/widget', 'hive_session=new']);
+});
