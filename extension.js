@@ -225,7 +225,7 @@ class HiveIndicator extends PanelMenu.Button {
             return '';
         }
 
-        // The token is sent on every poll, so never over cleartext or with
+        // The token or session is sent on every poll, so never over cleartext or with
         // credentials embedded in the URL.
         if (parsed.get_scheme()?.toLowerCase() !== 'https' ||
             !parsed.get_host() || parsed.get_userinfo())
@@ -269,11 +269,12 @@ class HiveIndicator extends PanelMenu.Button {
     _refresh() {
         const url = this._url();
         const token = this._settings.get_string('hive-token').trim();
+        const hiveSession = (this._settings.get_string('hive-session') ?? '').trim();
         if (!url) {
             this._setUnconfigured(_('No hive URL set.'));
             return;
         }
-        if (!token) {
+        if (!token && !hiveSession) {
             this._setUnconfigured(_('No hive token set.'));
             return;
         }
@@ -285,6 +286,7 @@ class HiveIndicator extends PanelMenu.Button {
         const current = () => gen === this._statusGen;
 
         fetchWidgetStatus(this._session, this._statusCancel, url, token, {
+            hiveSession,
             onSuccess: data => {
                 if (current())
                     this._render(data);
