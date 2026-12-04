@@ -64,6 +64,17 @@ function readLimited(stream, cancellable, limit, done) {
     readNext();
 }
 
+/* A session value is put in a Cookie header, so it has to be a cookie value
+ * and nothing else. These are the characters RFC 6265 allows in one: no space,
+ * no control character, no double quote, comma, semicolon or backslash. A
+ * value with a `;` would add a second cookie; a line break would add a header. */
+const SESSION_VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]+$/;
+
+/** True when `value` can be sent as the value of the hive_session cookie. */
+export function isValidSession(value) {
+    return typeof value === 'string' && SESSION_VALUE.test(value);
+}
+
 /**
  * Fetch the hive's compact status widget.
  *
@@ -71,9 +82,14 @@ function readLimited(stream, cancellable, limit, done) {
  * @param {Gio.Cancellable} cancellable - cancelled on extension disable().
  * @param {string} url - the hive base URL (no trailing slash), already
  *   validated non-empty by the caller.
- * @param {string} token - the X-Hive-Internal token, already validated
- *   non-empty by the caller.
+ * @param {string} token - the X-Hive-Internal token. Not sent when a
+ *   session is given. Already validated non-empty by the caller, unless a
+ *   session is given.
  * @param {object} callbacks
+ * @param {string} [callbacks.hiveSession] - the value of a read-role
+ *   `hive_session` cookie. When set, it is sent as `Cookie: hive_session=VALUE`
+ *   in place of the token. A value that is not a valid cookie value sends
+ *   no request and calls onInvalidUrl.
  * @param {(data: object) => void} callbacks.onSuccess - called with the
  *   parsed {issues, prs, mode, running, paused, last_eval} JSON body on
  *   HTTP 200.
@@ -89,21 +105,31 @@ function readLimited(stream, cancellable, limit, done) {
  *   called specifically on HTTP 401/403, distinguished from onError because
  *   "unreachable" and "your token is wrong" need different fixes.
  */
-export function fetchWidgetStatus(session, cancellable, url, token, {onSuccess, onInvalidUrl, onError, onAuthError}) {
+export function fetchWidgetStatus(session, cancellable, url, token, {onSuccess, onInvalidUrl, onError, onAuthError, hiveSession = ''}) {
     // Enforce HTTPS for token security (CWE-295 / tuna-os/gnome-hive-monitor#60)
     if (!url.startsWith('https://')) {
         onInvalidUrl(_('Hive URL must use HTTPS (https://...), not HTTP.'));
         return;
     }
     
+    const useSession = hiveSession !== '';
+    if (useSession && !isValidSession(hiveSession)) {
+        onInvalidUrl(_('The hive session in Settings is not a valid cookie value.'));
+        return;
+    }
+
     const msg = Soup.Message.new('GET', `${url}/api/widget`);
     if (!msg) {
         onInvalidUrl(_('That hive URL is not valid.'));
         return;
     }
-    msg.request_headers.append('X-Hive-Internal', token);
+    // A session replaces the token: the owner credential is not sent at all.
+    if (useSession)
+        msg.request_headers.append('Cookie', `hive_session=${hiveSession}`);
+    else
+        msg.request_headers.append('X-Hive-Internal', token);
     // Soup follows a redirected GET to any http(s) address and sends the
-    // same request headers again, so a redirect would carry the token to an
+    // same request headers again, so a redirect would carry the credential to an
     // address the HTTPS check above never saw. Stop at the first reply.
     msg.add_flags(Soup.MessageFlags.NO_REDIRECT);
 
@@ -174,8 +200,15 @@ export function fetchWidgetStatus(session, cancellable, url, token, {onSuccess, 
                 // wrong" need different fixes, and a single generic error
                 // sends people to debug the network for an auth problem.
                 console.error(`[HiveMonitor] Authentication rejected by hive (HTTP ${code})`);
-                onAuthError(_('Hive rejected the token.'),
-                    _('Check the hive token in Settings (HTTP %d).').format(code));
+                if (useSession && code === 401) {
+                    onAuthError(_('Hive session ended.'),
+                        _('Sign in to the hive again as the read-role account, copy the new hive_session cookie value into Settings (HTTP 401).'));
+                    return;
+                }
+                onAuthError(useSession ? _('Hive rejected the session.') : _('Hive rejected the token.'),
+                    (useSession
+                        ? _('Check the hive session in Settings (HTTP %d).')
+                        : _('Check the hive token in Settings (HTTP %d).')).format(code));
                 return;
             }
             if (code >= 300 && code < 400) {

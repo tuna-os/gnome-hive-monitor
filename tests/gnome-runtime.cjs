@@ -230,7 +230,7 @@ async function runtime() {
     await extension.evaluate();
     const github = cache.get(path.join(root, 'githubClient.js')).namespace;
     const hive = cache.get(path.join(root, 'hiveClient.js')).namespace;
-    const values = {'hive-url': 'https://hive.example', 'hive-token': 'secret',
+    const values = {'hive-url': 'https://hive.example', 'hive-token': 'secret', 'hive-session': '',
         'github-repo': 'o/n', 'github-token': 'github', 'idea-labels': 'idea, test'};
     let changed;
     const settings = {get_string: key => values[key], get_int: () => 60,

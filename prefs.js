@@ -31,6 +31,45 @@ function hiveHost(raw) {
     }
 }
 
+/* Save the address and the credentials the rows show, as one set. */
+function saveConnection(settings, window, url, secrets) {
+    const next = url.get_text();
+    const moved = next !== settings.get_string('hive-url');
+    // A saved credential was entered for the old host. Left in its
+    // row unchanged, it is still that one: forget it rather than send
+    // it to a server it was never meant for. The user enters the one
+    // for the new host.
+    const was = hiveHost(settings.get_string('hive-url'));
+    const hostChanged = was && hiveHost(next) !== was;
+    let forgot = false;
+    for (const {key, row} of secrets) {
+        const saved = settings.get_string(key);
+        const typed = row.get_text();
+        if (hostChanged && saved && typed === saved) {
+            settings.set_string(key, '');
+            row.set_text('');
+            forgot = true;
+        } else if (moved && typed !== saved) {
+            // Nothing is polled while the credential is empty. Empty
+            // it across an address change so that neither the old
+            // address gets the new one nor the new address the old.
+            settings.set_string(key, '');
+        }
+    }
+    if (forgot) {
+        window.add_toast(new Adw.Toast({
+            title: _('Enter the token or session for the new hive address.'),
+        }));
+    }
+    if (moved)
+        settings.set_string('hive-url', next);
+    for (const {key, row} of secrets) {
+        const typed = row.get_text();
+        if (typed !== settings.get_string(key))
+            settings.set_string(key, typed);
+    }
+}
+
 export default class HiveMonitorPrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
@@ -68,40 +107,26 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
         token.set_text(settings.get_string('hive-token'));
         conn.add(token);
 
-        // Apply on either row saves the pair the two rows show. The extension
-        // sends the saved token to the saved address as soon as one of them
-        // changes, so the pair is never stored half old and half new.
-        const save = () => {
-            const next = url.get_text();
-            const typed = token.get_text();
-            const saved = settings.get_string('hive-token');
-            const moved = next !== settings.get_string('hive-url');
-            // The saved token was entered for the old host. Left in the row
-            // unchanged, it is still that token: forget it rather than send
-            // it to a server it was never meant for. The user enters the one
-            // for the new host.
-            const was = hiveHost(settings.get_string('hive-url'));
-            if (was && hiveHost(next) !== was && saved && typed === saved) {
-                settings.set_string('hive-token', '');
-                token.set_text('');
-                window.add_toast(new Adw.Toast({
-                    title: _('Enter the token for the new hive address.'),
-                }));
-                settings.set_string('hive-url', next);
-                return;
-            }
-            // Nothing is polled while the token is empty. Empty it across an
-            // address change so that neither the old address gets the new
-            // token nor the new address the old one.
-            if (moved && typed !== saved)
-                settings.set_string('hive-token', '');
-            if (moved)
-                settings.set_string('hive-url', next);
-            if (typed !== settings.get_string('hive-token'))
-                settings.set_string('hive-token', typed);
-        };
+        // Saved on apply too, for the same reason as the token. A session
+        // is the read-role credential and is used in place of the token.
+        const session = new Adw.PasswordEntryRow({
+            title: _('Hive Session'),
+            show_apply_button: true,
+        });
+        session.set_text(settings.get_string('hive-session'));
+        conn.add(session);
+
+        // Apply on any row saves the set the rows show. The extension sends
+        // the saved credential to the saved address as soon as one of them
+        // changes, so they are never stored half old and half new.
+        const secrets = [
+            {key: 'hive-token', row: token},
+            {key: 'hive-session', row: session},
+        ];
+        const save = () => saveConnection(settings, window, url, secrets);
         url.connect('apply', save);
         token.connect('apply', save);
+        session.connect('apply', save);
 
         const hint = new Adw.ActionRow({
             title: _('Where the token comes from'),
@@ -110,6 +135,14 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
         });
         hint.add_css_class('dim-label');
         conn.add(hint);
+
+        const sessionHint = new Adw.ActionRow({
+            title: _('Where the session comes from'),
+            subtitle: _('Prefer a session on a hive that has user sign-in. Add a read-role account to the access list of the hive, sign in as that account in a browser, and paste the value of its hive_session cookie. A session can only read and ends after 30 days. When a session is set, the token is not sent. Keep the token for a hive that has no user sign-in.'),
+            activatable: false,
+        });
+        sessionHint.add_css_class('dim-label');
+        conn.add(sessionHint);
 
         const poll = new Adw.SpinRow({
             title: _('Refresh Interval'),
