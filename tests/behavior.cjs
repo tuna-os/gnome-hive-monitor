@@ -425,3 +425,23 @@ test('a status request ends with the caller, and a finished one lets go of the c
     pending.reply(200, '{"mode":"late"}');
     assert.deepEqual(calls, []);
 });
+
+test('the panel sends the token only to a plain https hive address', async () => {
+    const r = await runtime();
+    // None of these may reach the network: cleartext, credentials in the
+    // address, no host, text that is not an address, and nothing at all.
+    for (const bad of ['http://hive.example', 'https://user:pass@hive.example',
+        'ftp://hive.example', 'hive.example', '   ', '']) {
+        const before = r.requests.length;
+        r.change('hive-url', bad);
+        assert.equal(r.requests.length, before, `request sent for "${bad}"`);
+        assert.equal(r.indicator._label.text, 'hive?');
+        assert.equal(r.indicator._statusItem.text, 'No hive URL set.');
+    }
+    // A good address is trimmed of trailing slashes and used for the poll.
+    const before = r.requests.length;
+    r.change('hive-url', '  https://hive.example///  ');
+    assert.deepEqual(r.requests.slice(before).map(q => q.msg.url),
+        ['https://hive.example/api/widget']);
+    assert.equal(r.requests.at(-1).msg.headers['X-Hive-Internal'], 'secret');
+});
