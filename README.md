@@ -140,8 +140,8 @@ Settings. The extension cannot sign in by itself, but it does not need to.
 When a session is set, the extension sends `Cookie: hive_session=VALUE` and does
 not send the token. A value with a space, a `;` or a control character is not
 sent. HTTP 401 shows that the session ended. The session follows the same rules
-as the token: HTTPS only, no redirect, and the extension drops it when the hive address
-moves to another host. Keep the token for a hive that has no user sign-in.
+as the token: HTTPS only and no redirect. The extension drops it when the hive
+address moves to another host. Keep the token for a hive that has no user sign-in.
 
 ## Requirements
 
