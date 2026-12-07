@@ -62,6 +62,7 @@ class TestGSettingsSchema(unittest.TestCase):
         expected_keys = {
             "hive-url": "s",
             "hive-token": "s",
+            "hive-session": "s",
             "poll-seconds": "i",
             "github-repo": "s",
             "github-token": "s",

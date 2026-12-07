@@ -25,6 +25,17 @@
       </description>
     </key>
 
+    <key name="hive-session" type="s">
+      <default>''</default>
+      <summary>Hive read-role session</summary>
+      <description>
+        Value of the hive_session cookie of an account with the read role,
+        sent as Cookie: hive_session=VALUE. When set, it is used in place of
+        the dashboard token and the token is not sent. It can only read, and
+        it ends after 30 days. Prefer it on a hive that has user sign-in.
+      </description>
+    </key>
+
     <key name="poll-seconds" type="i">
       <default>60</default>
       <range min="15" max="3600"/>
