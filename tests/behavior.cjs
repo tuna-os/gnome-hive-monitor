@@ -252,6 +252,84 @@ test('no order of edits sends a token to a hive it was not confirmed for', async
     assert.ok(requests > 0);
 });
 
+test('no order of edits sends the token while a session is in use', async () => {
+    // What the extension sends for a set of saved values: the address and the
+    // one credential that goes to it. A session is used in place of the token.
+    const inUse = values => {
+        if (values['hive-session'])
+            return `${values['hive-url']} session ${values['hive-session']}`;
+        if (values['hive-token'])
+            return `${values['hive-url']} token ${values['hive-token']}`;
+        return 'nothing';
+    };
+    const sent = msg => {
+        const address = msg.url.replace(/\/api\/widget$/, '');
+        // The two credentials never go out together.
+        assert.equal('Cookie' in msg.headers && 'X-Hive-Internal' in msg.headers, false);
+        return 'Cookie' in msg.headers
+            ? `${address} ${msg.headers.Cookie.replace('hive_session=', 'session ')}`
+            : `${address} token ${msg.headers['X-Hive-Internal']}`;
+    };
+    // The saved hive is https://hive.example. It has a token, a session, or both.
+    const saved = [['secret', ''], ['secret', 'old-session'], ['', 'old-session']];
+    const other = 'https://other.example';
+    const steps = {
+        'type another host': rows => rows['Hive URL'].type(other),
+        // The same host is the same hive, so its credentials stay.
+        'type another path': rows => rows['Hive URL'].type('https://hive.example/base'),
+        'type token': rows => rows['Hive Token'].type('other-secret'),
+        'clear token': rows => rows['Hive Token'].type(''),
+        'type session': rows => rows['Hive Session'].type('other-session'),
+        'clear session': rows => rows['Hive Session'].type(''),
+        // Apply on any row saves the three rows.
+        'apply': rows => rows['Hive URL'].apply(),
+    };
+    const names = Object.keys(steps);
+    const length = 5;
+    const seen = new Set();
+    for (const [token, session] of saved) {
+        // One window for all orders. A save reads only the rows and the
+        // saved values, so each order starts again from the saved set.
+        const r = await runtime();
+        const rows = await r.openPrefs();
+        const start = {'hive-url': 'https://hive.example', 'hive-token': token,
+            'hive-session': session};
+        // Every sequence of five steps, repeats included.
+        for (let n = 0; n < names.length ** length; n++) {
+            const order = Array.from({length},
+                (_, i) => names[Math.floor(n / names.length ** i) % names.length]);
+            Object.assign(r.values, start);
+            rows['Hive URL'].set_text(start['hive-url']);
+            rows['Hive Token'].set_text(token);
+            rows['Hive Session'].set_text(session);
+            for (const name of order) {
+                const from = r.requests.length;
+                const before = inUse(r.values);
+                steps[name](rows);
+                const after = inUse(r.values);
+                for (const request of r.requests.slice(from)) {
+                    const pair = sent(request.msg);
+                    const where = `saved ${token || 'no token'}, ${session || 'no session'}; ` +
+                        `${order.join(', ')}; at ${name}`;
+                    // A save sends what was in use before it, or what is in
+                    // use after it. While a session is in use, that is the
+                    // session and not the token.
+                    assert.ok(pair === before || pair === after,
+                        `${where}: sent ${pair}, in use before: ${before}, after: ${after}`);
+                    // Nobody typed the old credentials for the other host.
+                    assert.notEqual(pair, `${other} token secret`, where);
+                    assert.notEqual(pair, `${other} session old-session`, where);
+                    seen.add(pair);
+                }
+            }
+        }
+    }
+    // The orders that end with a new set applied do reach the hive with it.
+    assert.ok(seen.has(`${other} session other-session`));
+    assert.ok(seen.has(`${other} token other-secret`));
+    assert.ok(seen.has('https://hive.example/base session old-session'));
+});
+
 test('a filed idea is announced and refreshes the queue at once; a refused one only reports', async () => {
     const r = await runtime();
     const before = r.requests.length;
