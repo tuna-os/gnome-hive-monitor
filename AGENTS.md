@@ -21,6 +21,7 @@ as GitHub issues.
 | `hiveClient.js` | Hive widget status requests |
 | `githubClient.js` | GitHub issue requests and repository validation |
 | `ideaValidation.js` | Checks for the New Idea dialog fields |
+| `statusRenderer.js` | Maps a hive status reply to panel text and icon names |
 | `metadata.json` | Extension UUID, schema ID, and supported Shell versions |
 | `schemas/` | GSettings XML; compiled schema files are build output |
 | `tests/test_extension.py` | Python tests for metadata, schema, and selected logic |
@@ -28,6 +29,7 @@ as GitHub issues.
 | `tests/behavior.cjs` | Node tests for the extension and the HTTP clients |
 | `tests/github_client.cjs` | Node tests for the GitHub issue request and its replies |
 | `tests/test_idea_validation.mjs` | Node tests for `ideaValidation.js` |
+| `tests/test_status_renderer.mjs` | Node tests for `statusRenderer.js` |
 | `tests/gnome-runtime.cjs` | GNOME test doubles for the Node tests; holds no tests |
 | `docs/observability.md` | Logs and diagnostic events |
 | `runbooks/client-diagnostics.md` | Steps to diagnose client failures |
@@ -52,7 +54,8 @@ python3 -m json.tool metadata.json > /dev/null
 # Check extension packaging.
 gnome-extensions pack --force --extra-source=schemas/ \
   --extra-source=hiveClient.js --extra-source=githubClient.js \
-  --extra-source=ideaValidation.js
+  --extra-source=ideaValidation.js \
+  --extra-source=statusRenderer.js
 ```
 
 The Python tests use the standard library. Some tests check source text or
