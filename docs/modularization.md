@@ -69,7 +69,7 @@ Test rejection of invalid input. For valid input, verify that submission occurs 
 - [ ] M1–M4 have merged implementations with no duplicate validation rules.
 - [ ] Tests import and execute functions from production JavaScript. Python replicas
       and source-text checks do not establish runtime behavior.
-- [ ] Tests for the renderer cover counts, paused agents, missing fields, invalid dates,
+- [x] Tests for the renderer (`statusRenderer.js`, `tests/test_status_renderer.mjs`) cover counts, paused agents, missing fields, invalid dates,
       relative time, and injected translations without a Shell session.
 - [ ] Tests for the poller control replies out of order, settings changes, cancellation,
       timer replacement, incomplete configuration, and destruction.

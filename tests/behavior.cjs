@@ -45,18 +45,6 @@ test('settings replace status ownership, preserve idea POST, and gate late repli
     assert.equal(idea.cancel.cancelled, true);
 });
 
-test('relative time uses production JavaScript rounding and invalid-date behavior', async () => {
-    const {indicator} = await runtime();
-    // Freeze the module realm clock, including half-second rounding boundaries.
-    const now = 1700000000000;
-    for (const [seconds, expected] of [[-10, '0s ago'], [0, '0s ago'],
-        [45, '45s ago'], [0.5, '1s ago'], [59.5, '1m ago'], [60, '1m ago'], [90, '2m ago'],
-        [3599, '60m ago'], [3600, '1h ago'], [86400, '24h ago']]) {
-        assert.equal(indicator._ago(new Date(now - seconds * 1000).toISOString()), expected);
-    }
-    assert.equal(indicator._ago('invalid'), 'invalid');
-});
-
 test('HTTP status callback contract: success, auth, HTTP, JSON, network, cancellation', async () => {
     const r = await runtime();
     for (const [code, body, error, expected] of [

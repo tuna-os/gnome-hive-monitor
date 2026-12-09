@@ -35,6 +35,7 @@ import {
 import {fetchWidgetStatus} from './hiveClient.js';
 import {fileIssue} from './githubClient.js';
 import {validateIdea} from './ideaValidation.js';
+import {renderStatus} from './statusRenderer.js';
 
 const AGENT_URL = 'gnome-shell-hive-monitor/1';
 
@@ -315,64 +316,15 @@ class HiveIndicator extends PanelMenu.Button {
     }
 
     _render(d) {
-        const mode = String(d.mode ?? '?').toUpperCase();
-        const issues = Number(d.issues ?? 0);
-        const prs = Number(d.prs ?? 0);
-        const running = Number(d.running ?? 0);
-        const paused = Number(d.paused ?? 0);
-
-        this._label.set_text(
-            this._settings.get_boolean('show-counts')
-                ? `${mode} ${issues}/${prs}`
-                : mode);
-
-        // Only display fixed, translated strings. Never echo server-provided
-        // capacity text, which could include account or provider details.
-        let capacity;
-        switch (d.capacity_state) {
-        case 'queue_limited':
-            capacity = _('Queued work is capacity limited');
-            break;
-        case 'available':
-            capacity = _('Capacity available');
-            break;
-        case 'stale':
-            capacity = _('Capacity status is stale');
-            break;
-        default:
-            capacity = _('Capacity status is unknown');
-            break;
-        }
-        this._capacityItem.label.set_text(capacity);
-
-        // Keep the existing paused warning, and surface a confirmed queue
-        // limitation in the panel too. Unknown is not evidence of a limit.
-        this._icon.icon_name = paused > 0 || d.capacity_state === 'queue_limited'
-            ? 'dialog-warning-symbolic'
-            : 'system-run-symbolic';
-
-        this._statusItem.label.set_text(
-            _('%s — %d issues, %d PRs').format(mode, issues, prs));
-
-        const agents = paused > 0
-            ? _('%d agents running, %d paused').format(running, paused)
-            : _('%d agents running').format(running);
-        this._detailItem.label.set_text(
-            d.last_eval
-                ? `${agents} · ${_('last eval %s').format(this._ago(d.last_eval))}`
-                : agents);
-    }
-
-    _ago(iso) {
-        const then = Date.parse(iso);
-        if (Number.isNaN(then))
-            return iso;
-        const s = Math.max(0, Math.round((Date.now() - then) / 1000));
-        if (s < 60)
-            return _('%ds ago').format(s);
-        if (s < 3600)
-            return _('%dm ago').format(Math.round(s / 60));
-        return _('%dh ago').format(Math.round(s / 3600));
+        const view = renderStatus(d, {
+            showCounts: this._settings.get_boolean('show-counts'),
+            gettext: _,
+        });
+        this._label.set_text(view.label);
+        this._icon.icon_name = view.icon;
+        this._statusItem.label.set_text(view.status);
+        this._detailItem.label.set_text(view.detail);
+        this._capacityItem.label.set_text(view.capacity);
     }
 
     _openIdeaDialog() {
