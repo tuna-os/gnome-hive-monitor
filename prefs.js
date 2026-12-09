@@ -31,7 +31,9 @@ function hiveHost(raw) {
     }
 }
 
-/* Save the address and the credentials the rows show, as one set. */
+/* Save the address and the credentials the rows show, as one set.
+ *
+ * `secrets` lists the token before the session. The order matters, see below. */
 function saveConnection(settings, window, url, secrets) {
     const next = url.get_text();
     const moved = next !== settings.get_string('hive-url');
@@ -44,16 +46,9 @@ function saveConnection(settings, window, url, secrets) {
     let forgot = false;
     for (const {key, row} of secrets) {
         const saved = settings.get_string(key);
-        const typed = row.get_text();
-        if (hostChanged && saved && typed === saved) {
-            settings.set_string(key, '');
+        if (hostChanged && saved && row.get_text() === saved) {
             row.set_text('');
             forgot = true;
-        } else if (moved && typed !== saved) {
-            // Nothing is polled while the credential is empty. Empty
-            // it across an address change so that neither the old
-            // address gets the new one nor the new address the old.
-            settings.set_string(key, '');
         }
     }
     if (forgot) {
@@ -61,13 +56,32 @@ function saveConnection(settings, window, url, secrets) {
             title: _('Enter the token or session for the new hive address.'),
         }));
     }
+    const changed = secrets.some(({key, row}) => row.get_text() !== settings.get_string(key));
+    if (!moved && !changed)
+        return;
+
+    // The extension polls after each value that is stored here, with the
+    // values that are stored at that moment. So every step has to leave a
+    // set that may be sent: the old set, the new set, or no credential.
+    // When a credential changes, take both away, change the address, and
+    // put both back. Nothing is polled while both are empty, so neither
+    // the old address gets a new credential nor the new address an old one.
+    //
+    // A session is used in place of the token. The token goes away first
+    // and comes back last, so it is never stored without the session that
+    // replaces it: a poll in between sends the session, not the token.
+    const store = (key, value) => {
+        if (value !== settings.get_string(key))
+            settings.set_string(key, value);
+    };
+    if (changed) {
+        for (const {key} of secrets)
+            store(key, '');
+    }
     if (moved)
         settings.set_string('hive-url', next);
-    for (const {key, row} of secrets) {
-        const typed = row.get_text();
-        if (typed !== settings.get_string(key))
-            settings.set_string(key, typed);
-    }
+    for (const {key, row} of [...secrets].reverse())
+        store(key, row.get_text());
 }
 
 export default class HiveMonitorPrefs extends ExtensionPreferences {
@@ -118,7 +132,8 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
 
         // Apply on any row saves the set the rows show. The extension sends
         // the saved credential to the saved address as soon as one of them
-        // changes, so they are never stored half old and half new.
+        // changes, so they are never stored half old and half new. The token
+        // is listed before the session: saveConnection needs that order.
         const secrets = [
             {key: 'hive-token', row: token},
             {key: 'hive-session', row: session},
