@@ -83,3 +83,22 @@ test('an unparsable owner/name reports the value it refused', async () => {
         });
     assert.deepEqual(calls, ['“o/n#x” is not a valid owner/name.']);
 });
+
+test('a request Soup refuses to build reports the owner/name and sends nothing', async () => {
+    const r = await runtime();
+    const sent = r.requests.length;
+    const build = r.Soup.Message.new;
+    r.Soup.Message.new = () => null;
+    const calls = [];
+    try {
+        r.github.fileIssue(r.indicator._session, r.indicator._ideaCancel,
+            'o/n', 'token', [], 'Title', '', {
+                onFiled: () => calls.push('filed'),
+                onError: message => calls.push(message),
+            });
+    } finally {
+        r.Soup.Message.new = build;
+    }
+    assert.deepEqual(calls, ['“o/n” is not a valid owner/name.']);
+    assert.equal(r.requests.length, sent, 'the token must not leave with no message built');
+});
