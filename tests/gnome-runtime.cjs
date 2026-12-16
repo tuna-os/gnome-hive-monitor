@@ -146,9 +146,16 @@ async function runtime() {
         if (msg) msg.request_headers.owner = msg;
         return msg;
     };
+    // Timers the extension asked for, and the ids it gave back.
+    const timers = [];
+    const removedTimers = [];
     const GLib = {PRIORITY_DEFAULT: 0, SOURCE_CONTINUE: true,
         Bytes: class { constructor(data) { this.data = data; } },
-        Source: {remove() {}}, timeout_add_seconds: () => 1,
+        Source: {remove(id) { removedTimers.push(id); }},
+        timeout_add_seconds: (priority, secs, callback) => {
+            timers.push({secs, callback});
+            return timers.length;
+        },
         UriFlags: {NONE: 0}, Uri: {parse(raw) {
             const url = new URL(raw);
             return {get_scheme: () => url.protocol.slice(0, -1),
@@ -176,11 +183,26 @@ async function runtime() {
         open() { this.opened = true; }
         close() { this.closed = true; }
     }
+    // A menu entry keeps its title and its signal handlers, so a test can
+    // activate it. The panel reads `label` on the entries it updates.
+    const menuItems = [];
+    class MenuItem extends Actor {
+        constructor(title) {
+            super();
+            this.title = title;
+            this.handlers = {};
+            menuItems.push(this);
+        }
+        connect(signal, callback) { this.handlers[signal] = callback; }
+        activate() { this.handlers.activate(); }
+    }
+    const launched = [];
     let indicator;
     const notices = [];
     const platform = {
         'gi://Gio': {default: {Cancellable, IOErrorEnum: {CANCELLED: 1},
-            SettingsBindFlags: {DEFAULT: 0}}},
+            SettingsBindFlags: {DEFAULT: 0},
+            AppInfo: {launch_default_for_uri(uri) { launched.push(uri); }}}},
         'gi://Adw': {default: {PreferencesPage: Widget, PreferencesGroup: Widget,
             ActionRow: Widget, SpinRow: Widget, SwitchRow: Widget, Toast: Widget,
             EntryRow: Row, PasswordEntryRow: Row}},
@@ -197,7 +219,7 @@ async function runtime() {
             notify(title, message) { notices.push([title, message]); }},
         'resource:///org/gnome/shell/ui/panelMenu.js': {Button: Actor},
         'resource:///org/gnome/shell/ui/popupMenu.js': {
-            PopupMenuItem: Actor, PopupSeparatorMenuItem: Actor},
+            PopupMenuItem: MenuItem, PopupSeparatorMenuItem: Actor},
         'resource:///org/gnome/shell/ui/modalDialog.js': {ModalDialog: Dialog},
         'resource:///org/gnome/shell/extensions/extension.js': {
             Extension: class {}, gettext: text => text},
@@ -254,7 +276,8 @@ async function runtime() {
         return rows;
     }
     return {github, hive, requests, indicator, values, ext, Soup, openPrefs, toasts, notices,
-        dialogs, preferences,
+        dialogs, preferences, timers, removedTimers, launched,
+        menuItem: title => menuItems.find(item => item.title === title),
         change(key, value) { values[key] = value; changed(); }};
 }
 
