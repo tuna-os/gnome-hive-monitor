@@ -593,3 +593,46 @@ test('the session is saved on apply and forgotten when the host changes', async 
     rows['Hive Session'].apply();
     assert.deepEqual(sent().at(-1), ['https://other.example/api/widget', 'hive_session=new']);
 });
+
+test('Open Dashboard opens only the plain https hive address', async () => {
+    const r = await runtime();
+    const open = () => r.menuItem('Open Dashboard').activate();
+    open();
+    assert.deepEqual(r.launched, ['https://hive.example']);
+    // A trailing slash is dropped; the address is the one the token is sent to.
+    r.change('hive-url', 'https://hive.example/dash///');
+    open();
+    assert.deepEqual(r.launched.slice(1), ['https://hive.example/dash']);
+    // Cleartext, credentialed and empty addresses open nothing.
+    for (const url of ['http://hive.example', 'https://user:pw@hive.example', '  ', 'ftp://hive.example']) {
+        r.change('hive-url', url);
+        open();
+    }
+    assert.equal(r.launched.length, 2);
+});
+
+test('the poll timer polls again on every tick and is replaced when settings change', async () => {
+    const r = await runtime();
+    assert.equal(r.timers.length, 1);
+    assert.equal(r.timers[0].secs, 60);
+    const polls = r.requests.length;
+    assert.equal(r.timers[0].callback(), true, 'the timer must keep running');
+    assert.equal(r.requests.length, polls + 1);
+    assert.equal(r.requests.at(-1).msg.method, 'GET');
+    // A settings change drops the old timer before it starts the new one.
+    assert.deepEqual(r.removedTimers, []);
+    r.change('hive-token', 'other');
+    assert.deepEqual(r.removedTimers, [1]);
+    assert.equal(r.timers.length, 2);
+});
+
+test('a hive address or session the client refuses leaves the panel unconfigured', async () => {
+    const r = await runtime();
+    const before = r.requests.length;
+    r.change('hive-session', 'a;b');
+    assert.equal(r.requests.length, before, 'no request for a session that is not a cookie value');
+    assert.equal(r.indicator._label.text, 'hive?');
+    assert.equal(r.indicator._statusItem.text,
+        'The hive session in Settings is not a valid cookie value.');
+    assert.equal(r.indicator._icon.icon_name, 'dialog-question-symbolic');
+});
