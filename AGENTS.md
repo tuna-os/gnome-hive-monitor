@@ -22,12 +22,14 @@ as GitHub issues.
 | `githubClient.js` | GitHub issue requests and repository validation |
 | `ideaValidation.js` | Checks for the New Idea dialog fields |
 | `statusRenderer.js` | Maps a hive status reply to panel text and icon names |
+| `credentials.js` | Stores the tokens and the session in the `keyring` through libsecret |
 | `metadata.json` | Extension UUID, schema ID, and supported Shell versions |
 | `schemas/` | GSettings XML; compiled schema files are build output |
 | `tests/test_extension.py` | Python tests for metadata, schema, and selected logic |
 | `tests/test_widget.cjs` | Node tests for widget status and display logic |
 | `tests/behavior.cjs` | Node tests for the extension and the HTTP clients |
 | `tests/github_client.cjs` | Node tests for the GitHub issue request and its replies |
+| `tests/keyring.cjs` | Node tests for `credentials.js` and for the move of old tokens from GSettings |
 | `tests/test_idea_validation.mjs` | Node tests for `ideaValidation.js` |
 | `tests/test_status_renderer.mjs` | Node tests for `statusRenderer.js` |
 | `tests/gnome-runtime.cjs` | GNOME test doubles for the Node tests; holds no tests |
@@ -55,12 +57,12 @@ python3 -m json.tool metadata.json > /dev/null
 gnome-extensions pack --force --extra-source=schemas/ \
   --extra-source=hiveClient.js --extra-source=githubClient.js \
   --extra-source=ideaValidation.js \
-  --extra-source=statusRenderer.js
+  --extra-source=statusRenderer.js --extra-source=credentials.js
 ```
 
 The Python tests use the standard library. Some tests check source text or
-copy selected logic. The Node tests use Shell and Soup doubles. These tests
-do not run GJS, GTK, Soup, or GNOME Shell.
+copy selected logic. The Node tests use Shell, Soup, and libsecret doubles. These tests
+do not run GJS, GTK, Soup, libsecret, or GNOME Shell.
 Report any check you cannot run and the reason in the PR.
 Do not commit ZIP packages, `schemas/gschemas.compiled`, or `__pycache__/`.
 

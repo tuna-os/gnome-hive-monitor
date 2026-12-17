@@ -21,7 +21,7 @@ Hive Monitor is a GNOME Shell extension for GNOME Shell 45–50. It uses standar
 
 - **Target Shell Versions**: GNOME Shell 45, 46, 47, 48, 49, 50
 - **Language**: JavaScript (ESM format)
-- **Dependencies**: Uses standard `gi://` modules (`GLib`, `Gio`, `GObject`, `Clutter`, `St`, `Adw`, `Gtk`, `Soup`) that ship with GNOME Shell.
+- **Dependencies**: Uses standard `gi://` modules (`GLib`, `Gio`, `GObject`, `Clutter`, `St`, `Adw`, `Gtk`, `Soup`), plus libsecret (`Secret`) and an active Secret Service.
 
 ## Local Development Setup
 
@@ -116,7 +116,7 @@ Verify that `gnome-extensions pack` can pack the extension:
 gnome-extensions pack --force --extra-source=schemas/ \
   --extra-source=hiveClient.js --extra-source=githubClient.js \
   --extra-source=ideaValidation.js \
-  --extra-source=statusRenderer.js
+  --extra-source=statusRenderer.js --extra-source=credentials.js
 ```
 
 ## Pull Request Guidelines

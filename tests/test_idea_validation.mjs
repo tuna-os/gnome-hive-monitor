@@ -20,7 +20,8 @@ console.log('Idea validation tests passed');
 
 // Exercise the real controller method with presentation and filing doubles.
 const extension = await readFile(new URL('../extension.js', import.meta.url), 'utf8');
-const start = extension.indexOf('    _openIdeaDialog() {');
+const start = extension.indexOf('    async _openIdeaDialog() {');
+assert.notEqual(start, -1, 'extension.js must have _openIdeaDialog');
 const end = extension.indexOf('\n    _fileIdea(', start);
 let dialog;
 class Dialog {
@@ -29,18 +30,25 @@ class Dialog {
     close() { this.closed = true; }
     setErrors(errors) { this.errors = errors; }
 }
-const open = new Function('IdeaDialog', 'validateIdea', '_',
+// The token comes from the keyring, after anything an earlier version left
+// in the settings has been moved there.
+const keyring = [];
+const open = new Function('IdeaDialog', 'validateIdea', '_', 'migrate', 'loadGithubToken',
     `return ({${extension.slice(start, end)}})._openIdeaDialog;`)(
-    Dialog, validateIdea, text => text);
+    Dialog, validateIdea, text => text,
+    async () => { keyring.push('migrate'); },
+    async () => { keyring.push('load'); return ' token '; });
 const filed = [];
 const indicator = {
-    _settings: {get_string: key => key === 'github-repo' ? 'owner/repo' : 'token'},
+    _settings: {get_string: key => key === 'github-repo' ? 'owner/repo' : ''},
+    _keyringCancel: {is_cancelled: () => false},
     _fileIdea: (...args) => {
         assert.equal(dialog.closed, true, 'close before filing');
         filed.push(args);
     },
 };
-open.call(indicator);
+await open.call(indicator);
+assert.deepEqual(keyring, ['migrate', 'load']);
 assert.equal(dialog.opened, true);
 dialog.submit('  ', 'detail');
 assert.deepEqual(dialog.errors, ['A title is required.']);

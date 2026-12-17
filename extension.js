@@ -1,8 +1,9 @@
 /* Hive Monitor — a top-bar indicator for a kubestellar/hive instance.
  *
- * Deliberately NOT bound to any particular hive: every endpoint, credential
- * and target repo comes from GSettings, so the same extension works against
- * a self-hosted spoke, the hosted hub, or a colleague's instance.
+ * Deliberately NOT bound to any particular hive: every endpoint and target
+ * repo comes from GSettings and every credential from the keyring, so the
+ * same extension works against a self-hosted spoke, the hosted hub, or a
+ * colleague's instance.
  *
  * Two things it does:
  *   1. Polls GET /api/widget — the hive's own compact status endpoint
@@ -32,12 +33,21 @@ import {
     gettext as _,
 } from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {NO_HIVE, hiveFor, loadGithubToken, loadHive, migrate} from './credentials.js';
 import {fetchWidgetStatus} from './hiveClient.js';
 import {fileIssue} from './githubClient.js';
 import {validateIdea} from './ideaValidation.js';
 import {renderStatus} from './statusRenderer.js';
 
 const AGENT_URL = 'gnome-shell-hive-monitor/1';
+
+/* The settings that say the keyring may hold something new: the address the
+ * credentials are saved for, and the counter that Settings raises after each
+ * keyring write. */
+const KEYRING_KEYS = ['hive-url', 'credentials-generation'];
+/* Where an earlier version kept the credentials. A value that appears there
+ * is moved to the keyring. */
+const MOVED_KEYS = ['hive-token', 'hive-session', 'github-token'];
 
 /* A single Soup session for the extension. Created once and cancelled on
  * disable(), so no request outlives the extension (the "no lingering async
@@ -127,6 +137,18 @@ class HiveIndicator extends PanelMenu.Button {
         // single shared cancellable cannot express that difference.
         this._statusCancel = new Gio.Cancellable();
         this._ideaCancel = new Gio.Cancellable();
+        // Keyring reads end with the extension, and with nothing else.
+        this._keyringCancel = new Gio.Cancellable();
+        // What the keyring holds for the hive, once it has answered. The
+        // keyring is read when the extension starts, when Settings saves and
+        // on Refresh Now. A poll on the timer uses what was read: a locked
+        // keyring asks the user to unlock it at each read, and the timer
+        // must not ask once a minute.
+        this._hive = NO_HIVE;
+        this._keyringRead = false;
+        this._keyringFailed = false;
+        // Bumped on every keyring read, so only the newest answer is kept.
+        this._keyringGen = 0;
         this._timer = null;
         // Bumped on every status request; a reply carrying a stale generation
         // is dropped rather than rendered. Cancelling is not sufficient on its
@@ -153,7 +175,7 @@ class HiveIndicator extends PanelMenu.Button {
 
         // Re-read on any settings change: a corrected URL or token should take
         // effect immediately, not after the next poll interval.
-        this._settingsId = this._settings.connect('changed', () => {
+        this._settingsId = this._settings.connect('changed', (_settings, key) => {
             this._abortStatus();
             // Do not show the previous endpoint's state while the new one
             // is in flight.
@@ -163,11 +185,15 @@ class HiveIndicator extends PanelMenu.Button {
             this._detailItem.label.set_text('');
             this._capacityItem.label.set_text('');
             this._restartTimer();
-            this._refresh();
+            if (KEYRING_KEYS.includes(key) ||
+                (MOVED_KEYS.includes(key) && this._settings.get_string(key)))
+                this._readKeyring();
+            else
+                this._refresh();
         });
 
         this._restartTimer();
-        this._refresh();
+        this._readKeyring();
     }
 
     _buildMenu() {
@@ -203,8 +229,10 @@ class HiveIndicator extends PanelMenu.Button {
         });
         this.menu.addMenuItem(open);
 
+        // Reads the keyring again, so this is also how a keyring that was
+        // locked at the last read is tried once more.
         const refresh = new PopupMenu.PopupMenuItem(_('Refresh Now'));
-        refresh.connect('activate', () => this._refresh());
+        refresh.connect('activate', () => this._readKeyring());
         this.menu.addMenuItem(refresh);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -267,14 +295,49 @@ class HiveIndicator extends PanelMenu.Button {
         this._capacityItem.label.set_text('');
     }
 
+    /* Read the hive credentials from the keyring, then poll with them.
+     *
+     * Until the keyring answers, nothing is polled: what was read before is
+     * dropped first, so a credential that Settings has replaced or removed
+     * is not sent again. */
+    async _readKeyring() {
+        const gen = ++this._keyringGen;
+        this._hive = NO_HIVE;
+        this._keyringRead = false;
+        let hive = NO_HIVE;
+        let failed = false;
+        try {
+            await migrate(this._settings, this._keyringCancel);
+            hive = await loadHive(this._keyringCancel);
+        } catch {
+            failed = true;
+        }
+        // A newer read owns the answer, or the extension is gone.
+        if (gen !== this._keyringGen)
+            return;
+        this._hive = hive;
+        this._keyringFailed = failed;
+        this._keyringRead = true;
+        this._refresh();
+    }
+
     _refresh() {
+        if (!this._keyringRead)
+            return;
         const url = this._url();
-        const token = this._settings.get_string('hive-token').trim();
-        const hiveSession = (this._settings.get_string('hive-session') ?? '').trim();
         if (!url) {
             this._setUnconfigured(_('No hive URL set.'));
             return;
         }
+        if (this._keyringFailed) {
+            this._showError(_('Could not read the keyring.'),
+                _('Unlock the keyring, then choose Refresh Now.'));
+            return;
+        }
+        // Only what was saved for exactly this address goes to it.
+        const saved = hiveFor(this._hive, this._settings.get_string('hive-url'));
+        const token = saved.token.trim();
+        const hiveSession = saved.session.trim();
         if (!token && !hiveSession) {
             this._setUnconfigured(_('No hive token set.'));
             return;
@@ -327,9 +390,20 @@ class HiveIndicator extends PanelMenu.Button {
         this._capacityItem.label.set_text(view.capacity);
     }
 
-    _openIdeaDialog() {
+    async _openIdeaDialog() {
         const repo = this._settings.get_string('github-repo').trim();
-        const tok = this._settings.get_string('github-token').trim();
+        let tok;
+        try {
+            await migrate(this._settings, this._keyringCancel);
+            tok = (await loadGithubToken(this._keyringCancel)).trim();
+        } catch {
+            // A read that ended with the extension fails as cancelled.
+            if (!this._keyringCancel.is_cancelled()) {
+                Main.notify(_('Hive Monitor'),
+                    _('Could not read the keyring. Unlock it and try again.'));
+            }
+            return;
+        }
         if (!repo || !tok) {
             Main.notify(_('Hive Monitor'),
                 _('Set a repository and GitHub token in Settings first.'));
@@ -380,8 +454,10 @@ class HiveIndicator extends PanelMenu.Button {
         // Cancel in-flight requests, then drop the session: a reply arriving
         // after destroy() would touch freed actors.
         this._statusGen++;
+        this._keyringGen++;
         this._statusCancel.cancel();
         this._ideaCancel.cancel();
+        this._keyringCancel.cancel();
         this._session?.abort();
         this._session = null;
         super.destroy();

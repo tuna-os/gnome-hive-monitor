@@ -17,11 +17,9 @@
       <default>''</default>
       <summary>Hive dashboard token</summary>
       <description>
-        Sent as the X-Hive-Internal header. This is the value of the hive's
-        HIVE_DASHBOARD_TOKEN secret. It is the only credential the hive
-        accepts for server-to-server reads: the Bearer path is disabled on a
-        direct-route spoke, and a browser session cookie is not something an
-        extension can obtain.
+        No longer used. The hive token is kept in the keyring. A value found here was
+        saved by an earlier version: the extension moves it to the keyring and
+        empties this key.
       </description>
     </key>
 
@@ -29,10 +27,19 @@
       <default>''</default>
       <summary>Hive read-role session</summary>
       <description>
-        Value of the hive_session cookie of an account with the read role,
-        sent as Cookie: hive_session=VALUE. When set, it is used in place of
-        the dashboard token and the token is not sent. It can only read, and
-        it ends after 30 days. Prefer it on a hive that has user sign-in.
+        No longer used. The hive session is kept in the keyring. A value found here was
+        saved by an earlier version: the extension moves it to the keyring and
+        empties this key.
+      </description>
+    </key>
+
+    <key name="credentials-generation" type="u">
+      <default>0</default>
+      <summary>Count of keyring writes</summary>
+      <description>
+        Settings raises this number each time it writes a credential to the
+        keyring, and the extension reads the keyring again when it changes.
+        It holds no secret.
       </description>
     </key>
 
@@ -55,9 +62,9 @@
       <default>''</default>
       <summary>GitHub token</summary>
       <description>
-        Token used to open the issue, needing only issues:write on the target
-        repository. Kept separate from the hive token because they are
-        different credentials for different services.
+        No longer used. The GitHub token is kept in the keyring. A value found here was
+        saved by an earlier version: the extension moves it to the keyring and
+        empties this key.
       </description>
     </key>
 

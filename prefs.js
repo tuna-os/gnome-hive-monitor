@@ -4,6 +4,9 @@
  * status from YOUR hive, the GitHub token files the issue. They are different
  * secrets for different services and conflating them in one "token" field is
  * how people end up pasting a GitHub PAT into a hive header.
+ *
+ * The credentials are kept in the keyring, not in GSettings. See
+ * credentials.js.
  */
 
 import Adw from 'gi://Adw';
@@ -15,6 +18,10 @@ import {
     ExtensionPreferences,
     gettext as _,
 } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+import {
+    hiveFor, loadGithubToken, loadHive, migrate, saveGithubToken, saveHive,
+} from './credentials.js';
 
 /* The host and port a hive address names, or '' when it names none.
  *
@@ -31,23 +38,33 @@ function hiveHost(raw) {
     }
 }
 
-/* Save the address and the credentials the rows show, as one set.
+/* Tell the extension that the keyring holds something new. The keyring does
+ * not say so itself, and the extension reads it again when this changes. */
+function keyringChanged(settings) {
+    settings.set_uint('credentials-generation',
+        (settings.get_uint('credentials-generation') + 1) >>> 0);
+}
+
+/* Save the address and the credentials the rows showed at an apply, as one set.
  *
- * `secrets` lists the token before the session. The order matters, see below. */
-function saveConnection(settings, window, url, secrets) {
-    const next = url.get_text();
-    const moved = next !== settings.get_string('hive-url');
+ * `want` is that set, and `saved` is the set the keyring holds for the saved
+ * address. `rows` are the token and session rows. Throws when the keyring
+ * cannot store: the keyring and the saved address are unchanged then. */
+async function saveConnection(settings, window, rows, want, saved) {
+    const was = settings.get_string('hive-url');
+    const moved = want.url !== was;
     // A saved credential was entered for the old host. Left in its
     // row unchanged, it is still that one: forget it rather than send
     // it to a server it was never meant for. The user enters the one
     // for the new host.
-    const was = hiveHost(settings.get_string('hive-url'));
-    const hostChanged = was && hiveHost(next) !== was;
+    const host = hiveHost(was);
+    const hostChanged = host && hiveHost(want.url) !== host;
     let forgot = false;
-    for (const {key, row} of secrets) {
-        const saved = settings.get_string(key);
-        if (hostChanged && saved && row.get_text() === saved) {
-            row.set_text('');
+    for (const key of ['token', 'session']) {
+        if (hostChanged && saved[key] && want[key] === saved[key]) {
+            want[key] = '';
+            if (rows[key].get_text() === saved[key])
+                rows[key].set_text('');
             forgot = true;
         }
     }
@@ -56,32 +73,81 @@ function saveConnection(settings, window, url, secrets) {
             title: _('Enter the token or session for the new hive address.'),
         }));
     }
-    const changed = secrets.some(({key, row}) => row.get_text() !== settings.get_string(key));
+    const changed = want.token !== saved.token || want.session !== saved.session;
     if (!moved && !changed)
         return;
 
-    // The extension polls after each value that is stored here, with the
-    // values that are stored at that moment. So every step has to leave a
-    // set that may be sent: the old set, the new set, or no credential.
-    // When a credential changes, take both away, change the address, and
-    // put both back. Nothing is polled while both are empty, so neither
-    // the old address gets a new credential nor the new address an old one.
+    // The address, the token and the session go to the keyring as one item,
+    // in one write. The extension sends a token or a session only to the
+    // address in the item it read, so each request carries a set that one
+    // apply showed together: the old set, the new set, or no credential.
+    // No order of writes has to hold for that. Between the keyring write
+    // and the address below, the saved address and the item differ, and
+    // nothing is polled.
     //
-    // A session is used in place of the token. The token goes away first
-    // and comes back last, so it is never stored without the session that
-    // replaces it: a poll in between sends the session, not the token.
-    const store = (key, value) => {
-        if (value !== settings.get_string(key))
-            settings.set_string(key, value);
-    };
-    if (changed) {
-        for (const {key} of secrets)
-            store(key, '');
-    }
+    // A session is used in place of the token. Both are in the one item,
+    // so the token is never read without the session that replaces it.
+    await saveHive(want);
+    Object.assign(saved, want);
     if (moved)
-        settings.set_string('hive-url', next);
-    for (const {key, row} of [...secrets].reverse())
-        store(key, row.get_text());
+        settings.set_string('hive-url', want.url);
+    keyringChanged(settings);
+}
+
+/* Fill the rows that show what the keyring holds, and save them on apply. */
+function connectKeyring(settings, window, {url, token, session, ghTok}) {
+    const toast = title => window.add_toast(new Adw.Toast({title}));
+    // What the keyring holds for the saved address. Read below, and kept
+    // up to date by each save.
+    const saved = {url: '', token: '', session: ''};
+    // One save at a time, in the order of the applies.
+    let saving = Promise.resolve();
+    const queue = write => {
+        saving = saving.then(write).catch(() =>
+            toast(_('Could not save to the keyring. Unlock it and apply again.')));
+    };
+
+    // Apply on any row saves the set the rows show at that moment. The
+    // extension sends a saved credential only to the address it was
+    // saved with, so the three are stored as one set.
+    const save = () => {
+        const want = {
+            url: url.get_text(),
+            token: token.get_text(),
+            session: session.get_text(),
+        };
+        queue(() => saveConnection(settings, window, {token, session}, want, saved));
+    };
+    url.connect('apply', save);
+    token.connect('apply', save);
+    session.connect('apply', save);
+    ghTok.connect('apply', () => {
+        const want = ghTok.get_text();
+        queue(() => saveGithubToken(want));
+    });
+
+    // The keyring answers later. Until it does, the rows that show what
+    // it holds cannot be edited, and a row that cannot be edited cannot be
+    // applied. When the keyring cannot be read they stay that way: an edit
+    // would be saved over credentials nobody has seen.
+    const kept = [url, token, session, ghTok];
+    for (const row of kept)
+        row.set_sensitive(false);
+    (async () => {
+        try {
+            await migrate(settings);
+            Object.assign(saved,
+                hiveFor(await loadHive(), settings.get_string('hive-url')));
+            token.set_text(saved.token);
+            session.set_text(saved.session);
+            ghTok.set_text(await loadGithubToken());
+        } catch {
+            toast(_('Could not read the keyring. Unlock it and open Settings again.'));
+            return;
+        }
+        for (const row of kept)
+            row.set_sensitive(true);
+    })();
 }
 
 export default class HiveMonitorPrefs extends ExtensionPreferences {
@@ -118,7 +184,6 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
             title: _('Hive Token'),
             show_apply_button: true,
         });
-        token.set_text(settings.get_string('hive-token'));
         conn.add(token);
 
         // Saved on apply too, for the same reason as the token. A session
@@ -127,21 +192,7 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
             title: _('Hive Session'),
             show_apply_button: true,
         });
-        session.set_text(settings.get_string('hive-session'));
         conn.add(session);
-
-        // Apply on any row saves the set the rows show. The extension sends
-        // the saved credential to the saved address as soon as one of them
-        // changes, so they are never stored half old and half new. The token
-        // is listed before the session: saveConnection needs that order.
-        const secrets = [
-            {key: 'hive-token', row: token},
-            {key: 'hive-session', row: session},
-        ];
-        const save = () => saveConnection(settings, window, url, secrets);
-        url.connect('apply', save);
-        token.connect('apply', save);
-        session.connect('apply', save);
 
         const hint = new Adw.ActionRow({
             title: _('Where the token comes from'),
@@ -193,9 +244,12 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
         repo.connect('changed', () => settings.set_string('github-repo', repo.get_text()));
         ideas.add(repo);
 
-        const ghTok = new Adw.PasswordEntryRow({title: _('GitHub Token')});
-        ghTok.set_text(settings.get_string('github-token'));
-        ghTok.connect('changed', () => settings.set_string('github-token', ghTok.get_text()));
+        // Saved on apply: each save is a write to the keyring, and a token
+        // is not a token until it is whole.
+        const ghTok = new Adw.PasswordEntryRow({
+            title: _('GitHub Token'),
+            show_apply_button: true,
+        });
         ideas.add(ghTok);
 
         const labels = new Adw.EntryRow({title: _('Labels')});
@@ -210,5 +264,7 @@ export default class HiveMonitorPrefs extends ExtensionPreferences {
         });
         labelHint.add_css_class('dim-label');
         ideas.add(labelHint);
+
+        connectKeyring(settings, window, {url, token, session, ghTok});
     }
 }

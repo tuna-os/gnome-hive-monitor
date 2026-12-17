@@ -63,6 +63,7 @@ class TestGSettingsSchema(unittest.TestCase):
             "hive-url": "s",
             "hive-token": "s",
             "hive-session": "s",
+            "credentials-generation": "u",
             "poll-seconds": "i",
             "github-repo": "s",
             "github-token": "s",
