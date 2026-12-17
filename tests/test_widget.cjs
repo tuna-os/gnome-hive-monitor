@@ -56,7 +56,7 @@ test('endpoint changes, incomplete settings and disable reject late replies', as
     r.requests[0].reply(200, json({...base, capacity_state: 'queue_limited'}));
     r.indicator._refresh();
     const old = r.requests.at(-1);
-    r.change('hive-url', 'https://other.example');
+    await r.keep({url: 'https://other.example'});
     assert.equal(r.indicator._statusItem.text, 'Refreshing hive status…');
     assert.equal(r.indicator._capacityItem.text, '');
     assert.equal(old.cancel.cancelled, true);
@@ -67,11 +67,11 @@ test('endpoint changes, incomplete settings and disable reject late replies', as
     assert.equal(r.indicator._capacityItem.text, 'Capacity available');
     r.indicator._refresh();
     const pending = r.requests.at(-1);
-    r.change('hive-token', '');
+    await r.keep({token: ''});
     pending.reply(200, json({...base, capacity_state: 'queue_limited'}));
     assert.equal(r.indicator._statusItem.text, 'No hive token set.');
     assert.equal(r.indicator._capacityItem.text, '');
-    r.change('hive-token', 'new');
+    await r.keep({token: 'new'});
     const beforeDisable = r.requests.at(-1);
     const indicator = r.indicator;
     r.ext.disable();

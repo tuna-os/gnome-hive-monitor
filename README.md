@@ -106,6 +106,16 @@ gnome-extensions prefs  hive-monitor@tunaos.org
 | **GitHub token** | Needs only `issues:write` on that repository |
 | **Labels** | Comma-separated, default `ai-fix-requested` |
 
+The extension stores the tokens and the session in the login `keyring` through libsecret (Secret Service).
+Press Enter in a row to save it. Save an empty row to remove that value.
+Existing values move from GSettings to the `keyring` on first use; the extension
+clears the old value only after the secure write succeeds.
+If the `keyring` stays locked or is unavailable, unlock it and select **Refresh Now**.
+
+The extension sends the token or the session only to the hive address that you
+saved with it. It sends no token and no session to an address that only
+GSettings contains.
+
 ### About the hive token
 
 It is sent as the `X-Hive-Internal` header, which is the only credential a hive
@@ -145,8 +155,9 @@ address moves to another host. Keep the token for a hive that has no user sign-i
 
 ## Requirements
 
-GNOME Shell 45–50 (ESM extensions). Uses only `gi://` modules that ship with
-the shell — no external dependencies.
+GNOME Shell 45–50 (ESM extensions), libsecret with its GObject introspection
+bindings (`Secret`), and an active Secret Service such as `gnome-keyring`.
+On Debian and Ubuntu, the bindings are in the package `gir1.2-secret-1`.
 
 ## License
 

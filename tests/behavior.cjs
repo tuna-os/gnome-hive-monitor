@@ -25,7 +25,7 @@ test('settings replace status ownership, preserve idea POST, and gate late repli
     r.indicator._fileIdea('o/n', 'github', 'title', 'body');
     const idea = r.requests[1];
     assert.notEqual(old.cancel, idea.cancel);
-    r.change('hive-token', 'new-token');
+    await r.keep({token: 'new-token'});
     assert.equal(old.cancel.cancelled, true);
     assert.equal(idea.cancel.cancelled, undefined);
     const fresh = r.requests[2];
@@ -143,14 +143,16 @@ test('the hive URL saves on apply, so a half-typed address is never sent the tok
     // and port 443 of that host is not the hive on 8443.
     const final = 'https://hive.example.com:8443';
     // The saved address is on the same host, so the token stays with it.
-    r.change('hive-url', `${final}/old`);
+    await r.keep({url: `${final}/old`});
     const rows = await r.openPrefs();
     const before = r.requests.length;
     for (let i = 1; i <= final.length; i++)
         rows['Hive URL'].type(final.slice(0, i));
+    await r.settle();
     assert.equal(r.values['hive-url'], `${final}/old`);
     assert.equal(r.requests.length, before);
     rows['Hive URL'].apply();
+    await r.settle();
     assert.equal(r.values['hive-url'], final);
     assert.deepEqual(r.requests.slice(before).map(q => q.msg.url), [`${final}/api/widget`]);
     assert.equal(r.requests.at(-1).msg.headers['X-Hive-Internal'], 'secret');
@@ -158,21 +160,23 @@ test('the hive URL saves on apply, so a half-typed address is never sent the tok
 
 test('a new hive host is not sent the token saved for the old one', async () => {
     const r = await runtime();
-    const rows = await r.openPrefs();
     const sent = () => r.requests.map(q => [q.msg.url, q.msg.headers['X-Hive-Internal']]);
     const before = r.requests.length;
+    let rows;
     // Another host, and the same host on another port: both are a different
     // server, and "secret" was entered for https://hive.example.
     for (const next of ['https://other.example', 'https://hive.example:8443', '']) {
-        r.change('hive-token', 'secret');
-        r.change('hive-url', 'https://hive.example');
-        rows['Hive Token'].set_text('secret');
+        await r.keep({url: 'https://hive.example', token: 'secret'});
+        // The window shows what is saved when it opens.
+        rows = await r.openPrefs();
+        assert.equal(rows['Hive Token'].get_text(), 'secret');
         const from = r.requests.length;
         const shown = r.toasts.length;
         rows['Hive URL'].type(next);
         rows['Hive URL'].apply();
+        await r.settle();
         assert.equal(r.values['hive-url'], next);
-        assert.equal(r.values['hive-token'], '', next);
+        assert.equal(r.hiveKept(), null, next);
         assert.equal(rows['Hive Token'].get_text(), '', next);
         assert.equal(r.toasts.length, shown + 1, next);
         assert.deepEqual(sent().slice(from), [], next);
@@ -182,15 +186,19 @@ test('a new hive host is not sent the token saved for the old one', async () => 
     rows['Hive URL'].apply();
     rows['Hive Token'].type('other-secret');
     rows['Hive Token'].apply();
+    await r.settle();
     assert.deepEqual(sent().at(-1), ['https://other.example/api/widget', 'other-secret']);
     // A new path on the same host, and a first address, keep the token.
     const shown = r.toasts.length;
     rows['Hive URL'].type('https://other.example/base');
     rows['Hive URL'].apply();
+    await r.settle();
     assert.deepEqual(sent().at(-1), ['https://other.example/base/api/widget', 'other-secret']);
-    r.change('hive-url', '');
+    await r.keep({url: ''});
+    rows = await r.openPrefs();
     rows['Hive URL'].type('https://first.example');
     rows['Hive URL'].apply();
+    await r.settle();
     assert.deepEqual(sent().at(-1), ['https://first.example/api/widget', 'other-secret']);
     assert.equal(r.toasts.length, shown);
     assert.ok(before > 0);
@@ -226,6 +234,7 @@ test('no order of edits sends a token to a hive it was not confirmed for', async
             if (name.startsWith('apply'))
                 confirmed.push(`${rows['Hive URL'].get_text()} ${rows['Hive Token'].get_text()}`);
             steps[name](rows);
+            await r.settle();
         }
         for (const request of r.requests.slice(from)) {
             const pair = `${request.msg.url.replace(/\/api\/widget$/, '')} ` +
@@ -243,11 +252,17 @@ test('no order of edits sends a token to a hive it was not confirmed for', async
 test('no order of edits sends the token while a session is in use', async () => {
     // What the extension sends for a set of saved values: the address and the
     // one credential that goes to it. A session is used in place of the token.
-    const inUse = values => {
-        if (values['hive-session'])
-            return `${values['hive-url']} session ${values['hive-session']}`;
-        if (values['hive-token'])
-            return `${values['hive-url']} token ${values['hive-token']}`;
+    // The keyring holds the address with the credentials, and they are in use
+    // only while that address is the saved one.
+    const inUse = r => {
+        const kept = r.hiveKept();
+        const url = r.values['hive-url'];
+        if (kept?.url !== url)
+            return 'nothing';
+        if (kept.session)
+            return `${url} session ${kept.session}`;
+        if (kept.token)
+            return `${url} token ${kept.token}`;
         return 'nothing';
     };
     const sent = msg => {
@@ -276,25 +291,22 @@ test('no order of edits sends the token while a session is in use', async () => 
     const length = 5;
     const seen = new Set();
     for (const [token, session] of saved) {
-        // One window for all orders. A save reads only the rows and the
-        // saved values, so each order starts again from the saved set.
+        // One extension for all orders. Each order starts again from the
+        // saved set, in a window that opens on it.
         const r = await runtime();
-        const rows = await r.openPrefs();
-        const start = {'hive-url': 'https://hive.example', 'hive-token': token,
-            'hive-session': session};
+        const start = {url: 'https://hive.example', token, session};
         // Every sequence of five steps, repeats included.
         for (let n = 0; n < names.length ** length; n++) {
             const order = Array.from({length},
                 (_, i) => names[Math.floor(n / names.length ** i) % names.length]);
-            Object.assign(r.values, start);
-            rows['Hive URL'].set_text(start['hive-url']);
-            rows['Hive Token'].set_text(token);
-            rows['Hive Session'].set_text(session);
+            await r.keep(start);
+            const rows = await r.openPrefs();
             for (const name of order) {
                 const from = r.requests.length;
-                const before = inUse(r.values);
+                const before = inUse(r);
                 steps[name](rows);
-                const after = inUse(r.values);
+                await r.settle();
+                const after = inUse(r);
                 for (const request of r.requests.slice(from)) {
                     const pair = sent(request.msg);
                     const where = `saved ${token || 'no token'}, ${session || 'no session'}; ` +
@@ -345,18 +357,21 @@ test('the idea dialog needs a repository and token, then files only an idea with
     const press = (dialog, label) => dialog.buttons.find(button => button.label === label).action();
 
     // Without a repository or a token it sends the user to Settings, not to a dialog.
-    for (const key of ['github-repo', 'github-token']) {
-        const saved = r.values[key];
-        r.values[key] = '  ';
-        r.indicator._openIdeaDialog();
-        r.values[key] = saved;
+    r.values['github-repo'] = '  ';
+    await r.indicator._openIdeaDialog();
+    r.values['github-repo'] = 'o/n';
+    for (const none of ['  ', null]) {
+        if (none) r.keyring.items.set('github-token', none);
+        else r.keyring.items.delete('github-token');
+        await r.indicator._openIdeaDialog();
     }
+    r.keyring.items.set('github-token', 'github');
     assert.equal(r.dialogs.length, 0);
-    assert.equal(r.preferences.length, 2);
-    assert.equal(r.notices.length, 2);
+    assert.equal(r.preferences.length, 3);
+    assert.equal(r.notices.length, 3);
     assert.equal(r.notices[0][0], 'Hive Monitor');
 
-    r.indicator._openIdeaDialog();
+    await r.indicator._openIdeaDialog();
     assert.equal(r.dialogs.length, 1);
     const dialog = r.dialogs[0];
     assert.equal(dialog.opened, true);
@@ -385,7 +400,7 @@ test('the idea dialog needs a repository and token, then files only an idea with
     assert.doesNotMatch(sent.body, /^\s|\s$/);
 
     // Cancel closes without sending.
-    r.indicator._openIdeaDialog();
+    await r.indicator._openIdeaDialog();
     const second = r.dialogs[1];
     press(second, 'Cancel');
     assert.equal(second.closed, true);
@@ -499,14 +514,17 @@ test('the panel sends the token only to a plain https hive address', async () =>
     for (const bad of ['http://hive.example', 'https://user:pass@hive.example',
         'ftp://hive.example', 'hive.example', '   ', '']) {
         const before = r.requests.length;
-        r.change('hive-url', bad);
+        // Saved with the token, as Settings saves it: the token is for this
+        // very address, and still it is not sent.
+        await r.keep({url: bad});
+        assert.equal(r.hiveKept().url, bad);
         assert.equal(r.requests.length, before, `request sent for "${bad}"`);
         assert.equal(r.indicator._label.text, 'hive?');
         assert.equal(r.indicator._statusItem.text, 'No hive URL set.');
     }
     // A good address is trimmed of trailing slashes and used for the poll.
     const before = r.requests.length;
-    r.change('hive-url', '  https://hive.example///  ');
+    await r.keep({url: '  https://hive.example///  '});
     assert.deepEqual(r.requests.slice(before).map(q => q.msg.url),
         ['https://hive.example/api/widget']);
     assert.equal(r.requests.at(-1).msg.headers['X-Hive-Internal'], 'secret');
@@ -514,18 +532,17 @@ test('the panel sends the token only to a plain https hive address', async () =>
 
 test('a hive session is sent as the cookie and replaces the token', async () => {
     const r = await runtime();
-    r.change('hive-session', 'abc.DEF_123-xyz');
+    await r.keep({session: 'abc.DEF_123-xyz'});
     const request = r.requests.at(-1);
     assert.equal(request.msg.headers.Cookie, 'hive_session=abc.DEF_123-xyz');
     assert.equal('X-Hive-Internal' in request.msg.headers, false);
     // With no session the token is sent and no cookie.
-    r.change('hive-session', '');
+    await r.keep({session: ''});
     const plain = r.requests.at(-1);
     assert.equal(plain.msg.headers['X-Hive-Internal'], 'secret');
     assert.equal('Cookie' in plain.msg.headers, false);
     // A session alone is enough to poll.
-    r.change('hive-token', '');
-    r.change('hive-session', 'only');
+    await r.keep({token: '', session: 'only'});
     assert.equal(r.requests.at(-1).msg.headers.Cookie, 'hive_session=only');
 });
 
@@ -553,18 +570,19 @@ test('a session keeps the HTTPS-only and no-redirect rules', async () => {
             onError() {}, onAuthError() {}, onSuccess() {}});
     assert.equal(invalid, 1);
     assert.equal(r.requests.length, before);
-    r.change('hive-session', 'abc');
+    await r.keep({session: 'abc'});
     const request = r.requests.at(-1);
+    assert.equal(request.msg.headers.Cookie, 'hive_session=abc');
     assert.equal(request.msg.flags & 2, 2);
 });
 
 test('HTTP 401 with a session says the session ended', async () => {
     const r = await runtime();
-    r.change('hive-session', 'abc');
+    await r.keep({session: 'abc'});
     r.requests.at(-1).reply(401, '');
     assert.equal(r.indicator._statusItem.text, 'Hive session ended.');
     assert.match(r.indicator._detailItem.text, /hive_session/);
-    r.change('hive-session', '');
+    await r.keep({session: ''});
     r.requests.at(-1).reply(401, '');
     assert.equal(r.indicator._statusItem.text, 'Hive rejected the token.');
 });
@@ -575,21 +593,25 @@ test('the session is saved on apply and forgotten when the host changes', async 
     const sent = () => r.requests.map(q => [q.msg.url, q.msg.headers.Cookie]);
     // Typing alone saves nothing.
     rows['Hive Session'].type('typed');
-    assert.equal(r.values['hive-session'], '');
+    await r.settle();
+    assert.equal(r.hiveKept().session, '');
     rows['Hive Session'].apply();
-    assert.equal(r.values['hive-session'], 'typed');
+    await r.settle();
+    assert.equal(r.hiveKept().session, 'typed');
     assert.deepEqual(sent().at(-1), ['https://hive.example/api/widget', 'hive_session=typed']);
     // Another host: the session and the token entered for the old one are forgotten.
     const from = r.requests.length;
     rows['Hive URL'].type('https://other.example');
     rows['Hive URL'].apply();
-    assert.equal(r.values['hive-session'], '');
-    assert.equal(r.values['hive-token'], '');
+    await r.settle();
+    assert.equal(r.hiveKept(), null);
+    assert.equal(rows['Hive Token'].get_text(), '');
     assert.equal(rows['Hive Session'].get_text(), '');
     // Nothing the old host was given reaches the new one.
     assert.deepEqual(sent().slice(from).filter(([u]) => u.includes('other.example')), []);
     // The session typed for the new address goes to it only.
     rows['Hive Session'].type('new');
     rows['Hive Session'].apply();
+    await r.settle();
     assert.deepEqual(sent().at(-1), ['https://other.example/api/widget', 'hive_session=new']);
 });
