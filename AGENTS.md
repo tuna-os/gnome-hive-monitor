@@ -93,19 +93,8 @@ gh extension install github/gh-actions-lock --pin v0.4.1
 gh actions-lock
 ```
 
-The `Prose` workflow checks Markdown with the shared Simplified Technical
-English linter and the `.ste-budget` limit. To run the same budget check locally,
-clone [tuna-os/.github](https://github.com/tuna-os/.github) alongside this
-repository and run:
-
-```bash
-node ../.github/.github/actions/ste-lint/ste-lint.mjs --summary
-node ../.github/.github/actions/ste-lint/ste-lint.mjs --max "$(cat .ste-budget)"
-```
-
-Do not raise `.ste-budget` to make a check pass. Resolve failed checks and
-review feedback before merge. Maintainers handle approval and merge; agents
-must not merge their own PRs or bypass write gates.
+Resolve failed checks and review feedback before merge. Maintainers handle
+approval and merge; agents must not merge their own PRs or bypass write gates.
 
 ## Working alongside Hive
 

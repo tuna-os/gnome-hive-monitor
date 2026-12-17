@@ -2,10 +2,6 @@ name: CI
 
 # The extension's own checks.
 #
-# Prose (ste.yml) is path-gated to '**.md', so before this workflow existed
-# nothing ran on a JavaScript or schema change: tests/test_extension.py was
-# in the tree but no workflow ever executed it.
-#
 # Every step is a command CONTRIBUTING.md already asks a contributor to run
 # before opening a PR. Nothing new is invented here; the same list is
 # enforced.
