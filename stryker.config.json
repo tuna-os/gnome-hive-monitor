@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --experimental-vm-modules --test tests/*.cjs tests/*.mjs"
+  },
+  "mutate": ["githubClient.js", "statusRenderer.js", "ideaValidation.js", "hiveClient.js"],
+  "coverageAnalysis": "off",
+  "reporters": ["clear-text", "html"],
+  "htmlReporter": {"fileName": "reports/mutation/index.html"},
+  "ignorePatterns": ["reports", "node_modules", ".crux", "*.zip"],
+  "tempDirName": ".stryker-tmp",
+  "concurrency": 2
+}

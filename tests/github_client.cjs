@@ -83,3 +83,10 @@ test('an unparsable owner/name reports the value it refused', async () => {
         });
     assert.deepEqual(calls, ['“o/n#x” is not a valid owner/name.']);
 });
+
+test('a repository string is accepted up to 512 characters and refused beyond', async () => {
+    const r = await runtime();
+    const repo = length => `o/${'n'.repeat(length - 2)}`;
+    assert.equal(r.github.isValidRepo(repo(512)), true);
+    assert.equal(r.github.isValidRepo(repo(513)), false);
+});
