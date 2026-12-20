@@ -593,3 +593,29 @@ test('the session is saved on apply and forgotten when the host changes', async 
     rows['Hive Session'].apply();
     assert.deepEqual(sent().at(-1), ['https://other.example/api/widget', 'hive_session=new']);
 });
+
+test('disable() closes an open idea dialog, so a later submit files nothing', async () => {
+    const r = await runtime();
+    r.indicator._openIdeaDialog();
+    const dialog = r.dialogs[0];
+    const posts = r.requests.length;
+    r.ext.disable();
+    assert.equal(dialog.closed, true);
+    dialog._title.set_text('An idea');
+    assert.doesNotThrow(() => dialog.buttons.find(b => b.label === 'File Idea').action());
+    assert.equal(r.requests.length, posts);
+});
+
+test('an idea reply arriving after disable() neither throws, notifies nor refreshes', async () => {
+    const r = await runtime();
+    r.indicator._fileIdea('o/n', 'github', 'title', 'body');
+    const idea = r.requests.at(-1);
+    const requests = r.requests.length;
+    r.ext.disable();
+    assert.doesNotThrow(() => idea.reply(201, '{"number":42}'));
+    assert.equal(r.notices.length, 0);
+    assert.equal(r.requests.length, requests);
+
+    r.indicator._fileIdea('o/n', 'github', 'title', 'body');
+    assert.equal(r.requests.length, requests);
+});
