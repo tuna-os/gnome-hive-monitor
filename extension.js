@@ -128,6 +128,8 @@ class HiveIndicator extends PanelMenu.Button {
         this._statusCancel = new Gio.Cancellable();
         this._ideaCancel = new Gio.Cancellable();
         this._timer = null;
+        this._ideaDialog = null;
+        this._destroyed = false;
         // Bumped on every status request; a reply carrying a stale generation
         // is dropped rather than rendered. Cancelling is not sufficient on its
         // own: Soup can still deliver a reply that was already in flight when
@@ -268,6 +270,8 @@ class HiveIndicator extends PanelMenu.Button {
     }
 
     _refresh() {
+        if (this._destroyed)
+            return;
         const url = this._url();
         const token = this._settings.get_string('hive-token').trim();
         const hiveSession = (this._settings.get_string('hive-session') ?? '').trim();
@@ -336,6 +340,7 @@ class HiveIndicator extends PanelMenu.Button {
             this._ext.openPreferences();
             return;
         }
+        this._ideaDialog?.close();
         const dialog = new IdeaDialog((title, body) => {
             const {valid, errors} = validateIdea(title, body);
             if (!valid) {
@@ -347,28 +352,41 @@ class HiveIndicator extends PanelMenu.Button {
                 return;
             }
             dialog.close();
+            if (this._ideaDialog === dialog)
+                this._ideaDialog = null;
             this._fileIdea(repo, tok, title.trim(), body.trim());
         });
+        this._ideaDialog = dialog;
         dialog.open();
     }
 
     _fileIdea(repo, token, title, body) {
+        if (this._destroyed)
+            return;
         const labels = this._settings.get_string('idea-labels')
             .split(',').map(s => s.trim()).filter(s => s.length > 0);
 
         fileIssue(this._session, this._ideaCancel, repo, token, labels, title, body, {
             onFiled: num => {
+                if (this._destroyed)
+                    return;
                 Main.notify(_('Hive Monitor'),
                     _('Filed %s on %s.').format(num, repo));
                 // Ideas change the queue depth, so reflect it immediately
                 // instead of waiting out the poll interval.
                 this._refresh();
             },
-            onError: message => Main.notify(_('Hive Monitor'), message),
+            onError: message => {
+                if (!this._destroyed)
+                    Main.notify(_('Hive Monitor'), message);
+            },
         });
     }
 
     destroy() {
+        this._destroyed = true;
+        this._ideaDialog?.close();
+        this._ideaDialog = null;
         if (this._timer) {
             GLib.Source.remove(this._timer);
             this._timer = null;
