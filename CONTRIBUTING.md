@@ -92,6 +92,19 @@ The doubles do not test native GJS, Soup, or GNOME Shell compatibility. Use a
 live Shell session for those checks. The Python tests examine the metadata and
 the schema.
 
+### Mutation testing
+
+`npm run mutate` runs StrykerJS over `githubClient.js`, `statusRenderer.js`,
+`ideaValidation.js`, and `hiveClient.js`. It runs the executable tests above
+once per mutant, so it takes about ten minutes. Run `npm ci --ignore-scripts`
+first. The HTML report goes to `reports/mutation/`; do not commit it.
+
+Last run: 88.5% on `githubClient.js` (10 survivors before the 512-character
+boundary test), 100% on `ideaValidation.js`, 98.5% on `statusRenderer.js`
+(1 survivor), and 84.1% on `hiveClient.js` (29 survivors). The survivors are
+mostly log text, error-message text, and `??` against `&&` in error paths.
+CI does not run this check.
+
 ### 1. Schema Compilation Verification
 
 Verify that GSettings schema XML is syntactically valid and compiles cleanly with `--strict`:

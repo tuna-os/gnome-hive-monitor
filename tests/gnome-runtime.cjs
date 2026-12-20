@@ -203,6 +203,11 @@ async function runtime() {
             Extension: class {}, gettext: text => text},
     };
     const context = vm.createContext({TextEncoder, TextDecoder, console, URL});
+    // StrykerJS (npm run mutate) reads the active mutant from process.env in
+    // the loaded module's global; hand that one variable into the context.
+    const mutant = process.env.__STRYKER_ACTIVE_MUTANT__;
+    if (mutant !== undefined)
+        context.process = {env: {__STRYKER_ACTIVE_MUTANT__: mutant}};
     vm.runInContext('Date.now = () => 1700000000000;', context);
     vm.runInContext(`String.prototype.format = function(...args) {
         let i = 0; return this.replace(/%[sd]/g, () => String(args[i++]));

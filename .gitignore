@@ -3,3 +3,5 @@ schemas/gschemas.compiled
 *.zip
 __pycache__/
 node_modules/
+reports/
+.stryker-tmp/
