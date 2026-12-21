@@ -34,7 +34,7 @@ import {
 
 import {fetchWidgetStatus} from './hiveClient.js';
 import {fileIssue} from './githubClient.js';
-import {validateIdea} from './ideaValidation.js';
+import {parseLabels, validateIdea} from './ideaValidation.js';
 import {renderStatus} from './statusRenderer.js';
 
 const AGENT_URL = 'gnome-shell-hive-monitor/1';
@@ -363,8 +363,7 @@ class HiveIndicator extends PanelMenu.Button {
     _fileIdea(repo, token, title, body) {
         if (this._destroyed)
             return;
-        const labels = this._settings.get_string('idea-labels')
-            .split(',').map(s => s.trim()).filter(s => s.length > 0);
+        const labels = parseLabels(this._settings.get_string('idea-labels'));
 
         fileIssue(this._session, this._ideaCancel, repo, token, labels, title, body, {
             onFiled: num => {

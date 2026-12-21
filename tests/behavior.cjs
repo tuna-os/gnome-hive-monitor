@@ -324,6 +324,8 @@ test('a filed idea is announced and refreshes the queue at once; a refused one o
     r.indicator._fileIdea('o/n', 'github', 'Title', 'Body');
     const post = r.requests.at(-1);
     assert.equal(post.msg.method, 'POST');
+    const payload = JSON.parse(new TextDecoder().decode(post.msg.body.data));
+    assert.deepEqual(payload.labels, ['idea', 'test']);
     post.reply(201, '{"number":42,"html_url":"https://github.com/o/n/issues/42"}');
     assert.deepEqual(r.notices, [['Hive Monitor', 'Filed #42 on o/n.']]);
     // The POST plus one immediate status poll, not a wait for the next interval.
