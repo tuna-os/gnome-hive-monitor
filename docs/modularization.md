@@ -11,7 +11,7 @@ Keep #66 open until the completion checks below pass on the merged code.
 | M1 | Shared HTTP transport and response handling | [#68](https://github.com/tuna-os/gnome-hive-monitor/issues/68) | Not merged | [#98](https://github.com/tuna-os/gnome-hive-monitor/pull/98) |
 | M2 | Settings validation shared by runtime and preferences | [#64](https://github.com/tuna-os/gnome-hive-monitor/issues/64) | Not merged | [#94](https://github.com/tuna-os/gnome-hive-monitor/pull/94) |
 | M3 | Status polling and display formatting | [#63](https://github.com/tuna-os/gnome-hive-monitor/issues/63) | Renderer merged in [#158](https://github.com/tuna-os/gnome-hive-monitor/pull/158); poller not merged | [#95](https://github.com/tuna-os/gnome-hive-monitor/pull/95) |
-| M4 | Idea validation and submission separated from dialog actors | [#67](https://github.com/tuna-os/gnome-hive-monitor/issues/67) (closed) | `ideaValidation.js` merged in [#97](https://github.com/tuna-os/gnome-hive-monitor/pull/97) | None |
+| M4 | Idea validation and submission separated from dialog actors | [#67](https://github.com/tuna-os/gnome-hive-monitor/issues/67) (closed) | `ideaValidation.js` merged in [#97](https://github.com/tuna-os/gnome-hive-monitor/pull/97); label parsing lives there | None |
 
 A candidate link does not establish acceptance or completion.
 Review duplicate proposals under each child issue before you select an implementation.
@@ -22,6 +22,8 @@ M1 and M2 can proceed independently. Integrate M2 with M3 so the poller uses the
 same URL rules as preferences. Integrate M2 with M4 so repository and label
 validation have one source. M3 and M4 can proceed independently after these
 shared contracts are clear. M1 must preserve the client interfaces that both use.
+M2 must reuse `parseLabels` from `ideaValidation.js` rather than add its own
+label parser.
 
 ## Module contracts
 

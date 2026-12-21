@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 
 // Load the actual ESM source without changing the extension's package type.
 const source = await readFile(new URL('../ideaValidation.js', import.meta.url), 'utf8');
-const {validateIdea} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const {validateIdea, parseLabels} = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 for (const title of ['', ' ', '\t\n']) {
     assert.deepEqual(validateIdea(title, 'detail'), {
@@ -17,6 +17,19 @@ for (const body of ['', ' ', 'Some detail', 'Multiple\nlines']) {
 validateIdea('', '').errors.push('extra');
 assert.deepEqual(validateIdea('Next idea', ''), {valid: true, errors: []});
 console.log('Idea validation tests passed');
+
+for (const [raw, expected] of [
+    ['idea, test', ['idea', 'test']],
+    [' a ,, b ,', ['a', 'b']],
+    ['', []],
+    [', , \t', []],
+    ['idea, test, idea, test', ['idea', 'test']],
+    [null, []],
+    [undefined, []],
+]) {
+    assert.deepEqual(parseLabels(raw), expected, String(raw));
+}
+console.log('Idea label parsing tests passed');
 
 // Exercise the real controller method with presentation and filing doubles.
 const extension = await readFile(new URL('../extension.js', import.meta.url), 'utf8');
