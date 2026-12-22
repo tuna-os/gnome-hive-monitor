@@ -4,6 +4,7 @@
 
 const WARNING_ICON = 'dialog-warning-symbolic';
 const NORMAL_ICON = 'system-run-symbolic';
+const MAX_MODE_LENGTH = 16;
 
 /* Relative time for an ISO date. An unparsable date is returned unchanged. */
 export function formatAgo(iso, {gettext, now = Date.now()}) {
@@ -33,19 +34,33 @@ function capacityText(state, gettext) {
     }
 }
 
+/* The reply is untrusted JSON. Anything but a non-negative integer counts as
+ * 0; unsafe integers are rejected too, as they can print as '1e+21'. */
+function toCount(value) {
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+/* Capped so that a reply cannot flood the panel. Spreading keeps surrogate
+ * pairs whole. */
+function modeText(mode) {
+    if (typeof mode !== 'string')
+        return '?';
+    return [...mode.toUpperCase()].slice(0, MAX_MODE_LENGTH).join('');
+}
+
 /* Returns {label, icon, status, detail, capacity} for a widget reply `d`.
  * `gettext` must return strings that support `.format()` (as GJS does). */
 export function renderStatus(d, {showCounts, gettext, now = Date.now()}) {
-    const mode = String(d.mode ?? '?').toUpperCase();
-    const issues = Number(d.issues ?? 0);
-    const prs = Number(d.prs ?? 0);
-    const running = Number(d.running ?? 0);
-    const paused = Number(d.paused ?? 0);
+    const mode = modeText(d.mode);
+    const issues = toCount(d.issues);
+    const prs = toCount(d.prs);
+    const running = toCount(d.running);
+    const paused = toCount(d.paused);
 
     const agents = paused > 0
         ? gettext('%d agents running, %d paused').format(running, paused)
         : gettext('%d agents running').format(running);
-    const ago = d.last_eval
+    const ago = d.last_eval && typeof d.last_eval === 'string'
         ? formatAgo(d.last_eval, {gettext, now})
         : null;
 

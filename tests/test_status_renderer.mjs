@@ -35,6 +35,47 @@ v = renderStatus({}, opts);
 assert.equal(v.label, '? 0/0');
 assert.equal(v.detail, '0 agents running');
 
+// Malformed fields never reach the panel: counts fall back to 0, mode to '?'.
+const assertClean = view => {
+    for (const [key, text] of Object.entries(view))
+        assert.doesNotMatch(text, /NaN|undefined|Infinity|\[object/i, key);
+};
+for (const bad of ['abc', '5', {a: 1}, [], [7], true, null, undefined,
+    NaN, Infinity, -Infinity, -5, 1.5, 1e21]) {
+    v = renderStatus({mode: 'idle', issues: bad, prs: bad, running: bad, paused: bad}, opts);
+    assertClean(v);
+    assert.equal(v.label, 'IDLE 0/0');
+    assert.equal(v.status, 'IDLE — 0 issues, 0 PRs');
+    assert.equal(v.detail, '0 agents running');
+    assert.equal(v.icon, 'system-run-symbolic');
+}
+for (const bad of [{a: 1}, ['idle'], 7, true, null, undefined, NaN, Infinity]) {
+    v = renderStatus({...base, mode: bad}, opts);
+    assertClean(v);
+    assert.equal(v.label, '? 3/2');
+    assert.equal(v.status, '? — 3 issues, 2 PRs');
+}
+for (const bad of [{a: 1}, ['x'], 7, true, Infinity]) {
+    v = renderStatus({...base, last_eval: bad}, opts);
+    assertClean(v);
+    assert.equal(v.detail, '4 agents running');
+}
+
+// An over-long mode is capped at 16 characters, after uppercasing and
+// without splitting a surrogate pair.
+for (const [mode, shown] of [
+    ['a'.repeat(16), 'A'.repeat(16)],
+    ['a'.repeat(17), 'A'.repeat(16)],
+    ['a'.repeat(100000), 'A'.repeat(16)],
+    ['\u00df'.repeat(16), 'S'.repeat(16)],
+    ['\u{1f41d}'.repeat(17), '\u{1f41d}'.repeat(16)],
+    [`a${'\u{1f41d}'.repeat(16)}`, `A${'\u{1f41d}'.repeat(15)}`],
+]) {
+    v = renderStatus({...base, mode}, opts);
+    assert.equal(v.label, `${shown} 3/2`);
+    assert.equal(v.status, `${shown} — 3 issues, 2 PRs`);
+}
+
 // Capacity states are fixed strings; unknown values are never echoed.
 for (const [state, text, icon] of [
     ['available', 'Capacity available', 'system-run-symbolic'],
