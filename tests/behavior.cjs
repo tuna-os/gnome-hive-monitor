@@ -64,6 +64,53 @@ test('HTTP status callback contract: success, auth, HTTP, JSON, network, cancell
     }
 });
 
+test('HTTP status boundaries: each code reports its own error text, exactly', async () => {
+    const r = await runtime();
+    const poll = (code, hiveSession) => {
+        const calls = [];
+        const callbacks = Object.fromEntries(['onSuccess', 'onAuthError', 'onError', 'onInvalidUrl']
+            .map(name => [name, (...args) => calls.push([name, ...args])]));
+        r.hive.fetchWidgetStatus(r.indicator._session, r.indicator._statusCancel,
+            'https://hive.example', 'token', {...callbacks, hiveSession});
+        r.requests.at(-1).reply(code, '');
+        return calls;
+    };
+    // 300 to 399 is a redirect; the codes on either side are not.
+    for (const code of [300, 399]) {
+        assert.deepEqual(poll(code), [['onError', `Hive redirected the request (HTTP ${code}).`,
+            'Set the final HTTPS address of the hive in Settings.']]);
+    }
+    for (const code of [299, 400, 500])
+        assert.deepEqual(poll(code), [['onError', `Hive returned HTTP ${code}.`, '']]);
+
+    for (const code of [401, 403]) {
+        assert.deepEqual(poll(code), [['onAuthError', 'Hive rejected the token.',
+            `Check the hive token in Settings (HTTP ${code}).`]]);
+    }
+    // With a session, 401 means it ended and 403 that it was refused.
+    assert.deepEqual(poll(401, 'abc'), [['onAuthError', 'Hive session ended.',
+        'Sign in to the hive again as the read-role account, copy the new hive_session cookie value into Settings (HTTP 401).']]);
+    assert.deepEqual(poll(403, 'abc'), [['onAuthError', 'Hive rejected the session.',
+        'Check the hive session in Settings (HTTP 403).']]);
+});
+
+test('a failure while handling a reply reports the message, or a thrown non-Error itself', async t => {
+    const r = await runtime();
+    const log = t.mock.method(console, 'error', () => {});
+    for (const [thrown, text] of [[new Error('broken'), 'broken'], ['plain text', 'plain text']]) {
+        const errors = [];
+        r.hive.fetchWidgetStatus(r.indicator._session, r.indicator._statusCancel,
+            'https://hive.example', 'token', {
+                onSuccess() { throw thrown; },
+                onError: (...args) => errors.push(args),
+            });
+        r.requests.at(-1).reply(200, '{}');
+        assert.deepEqual(errors, [['Unreadable response.', text]]);
+        assert.equal(log.mock.calls.at(-1).arguments[0],
+            `[HiveMonitor] Failed to parse hive JSON response: ${text}`);
+    }
+});
+
 test('GitHub POST serializes payload and maps filed, malformed, refused and cancelled replies', async () => {
     const r = await runtime();
     for (const [code, body, error, expected] of [

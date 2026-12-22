@@ -18,6 +18,9 @@ validateIdea('', '').errors.push('extra');
 assert.deepEqual(validateIdea('Next idea', ''), {valid: true, errors: []});
 console.log('Idea validation tests passed');
 
+// The mutant that replaces `raw.length === 0` with `false` in parseLabels is
+// equivalent: ''.split(',') gives [''], and the loop drops empty labels, so ''
+// returns [] on both paths. No test can kill it.
 for (const [raw, expected] of [
     ['idea, test', ['idea', 'test']],
     [' a ,, b ,', ['a', 'b']],
