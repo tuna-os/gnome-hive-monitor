@@ -30,6 +30,7 @@ as GitHub issues.
 | `tests/github_client.cjs` | Node tests for the GitHub issue request and its replies |
 | `tests/test_idea_validation.mjs` | Node tests for `ideaValidation.js` |
 | `tests/test_status_renderer.mjs` | Node tests for `statusRenderer.js` |
+| `tests/fuzz_validators.mjs` | Seeded property tests for the repository, session, and label validators |
 | `tests/gnome-runtime.cjs` | GNOME test doubles for the Node tests; holds no tests |
 | `docs/observability.md` | Logs and diagnostic events |
 | `runbooks/client-diagnostics.md` | Steps to diagnose client failures |
