@@ -98,6 +98,8 @@ assert.equal(formatAgo(ago(-30), opts), '0s ago');
 assert.equal(formatAgo(ago(0.5), opts), '1s ago');
 assert.equal(formatAgo(ago(59.5), opts), '1m ago');
 assert.equal(formatAgo(ago(3599), opts), '60m ago');
+assert.equal(formatAgo(ago(3600), opts), '1h ago');
+assert.equal(formatAgo(ago(3601), opts), '1h ago');
 assert.equal(formatAgo(ago(86400), opts), '24h ago');
 assert.equal(formatAgo('not a date', opts), 'not a date');
 assert.equal(renderStatus({...base, last_eval: ago(120)}, opts).detail,
